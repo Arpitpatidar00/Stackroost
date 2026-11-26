@@ -1,5 +1,6 @@
 import { createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
 import { load, type Store } from '@tauri-apps/plugin-store';
+import { isTauri } from '@/shared/tauri/invoke';
 import type { RootState } from './rootReducer';
 import { openRun, closeRun, clearAllSessions, type Run } from './sessionsSlice';
 
@@ -7,7 +8,12 @@ const FILE = 'sessions.json';
 const KEY = 'runs';
 
 let cached: Promise<Store> | null = null;
-const getStore = () => (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+const getStore = async () => {
+  if (import.meta.env.DEV && !isTauri()) {
+    return (await import('@/shared/tauri/browserShims/store')).loadStoreShim(FILE);
+  }
+  return (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+};
 
 export async function loadPersistedSessions(): Promise<Record<string, Run[]> | null> {
   try {

@@ -1,5 +1,6 @@
 import { createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
 import { load, type Store } from '@tauri-apps/plugin-store';
+import { isTauri } from '@/shared/tauri/invoke';
 import type { RootState } from './rootReducer';
 import {
   setTheme,
@@ -30,7 +31,12 @@ const FILE = 'settings.json';
 const KEY = 'settings';
 
 let cached: Promise<Store> | null = null;
-const getStore = () => (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+const getStore = async () => {
+  if (import.meta.env.DEV && !isTauri()) {
+    return (await import('@/shared/tauri/browserShims/store')).loadStoreShim(FILE);
+  }
+  return (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+};
 
 /** Read persisted settings on boot. Returns null on first run or non-Tauri dev. */
 export async function loadPersistedSettings(): Promise<Partial<PersistedSettings> | null> {

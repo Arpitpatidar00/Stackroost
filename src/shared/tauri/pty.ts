@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { ipcVoid } from './invoke';
+import { ipcVoid, isTauri } from './invoke';
 import { CMD } from './commands';
 import { IpcError } from './ipc-error';
 
@@ -30,13 +30,9 @@ export async function openPty(
   params: PtyOpenParams,
   onEvent: (e: PtyEvent) => void,
 ): Promise<void> {
-  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
-    setTimeout(() => {
-      onEvent({
-        type: 'output',
-        data: `\x1b[36mStackroost Developer Console [Web Preview]\x1b[0m\r\nSession target: ${params.target.type}\r\n$ `,
-      });
-    }, 50);
+  if (import.meta.env.DEV && !isTauri()) {
+    const { openPtyShim } = await import('./browserShims/pty');
+    openPtyShim(params, onEvent);
     return;
   }
   const channel = new Channel<PtyEvent>();
@@ -48,7 +44,29 @@ export async function openPty(
   }
 }
 
-export const writePty = (id: string, data: string) => ipcVoid(CMD.PTY_WRITE, { id, data });
-export const resizePty = (id: string, cols: number, rows: number) =>
-  ipcVoid(CMD.PTY_RESIZE, { id, cols, rows });
-export const killPty = (id: string) => ipcVoid(CMD.PTY_KILL, { id });
+export const writePty = async (id: string, data: string): Promise<void> => {
+  if (import.meta.env.DEV && !isTauri()) {
+    const { writePtyShim } = await import('./browserShims/pty');
+    writePtyShim(id, data);
+    return;
+  }
+  return ipcVoid(CMD.PTY_WRITE, { id, data });
+};
+
+export const resizePty = async (id: string, cols: number, rows: number): Promise<void> => {
+  if (import.meta.env.DEV && !isTauri()) {
+    const { resizePtyShim } = await import('./browserShims/pty');
+    resizePtyShim(id, cols, rows);
+    return;
+  }
+  return ipcVoid(CMD.PTY_RESIZE, { id, cols, rows });
+};
+
+export const killPty = async (id: string): Promise<void> => {
+  if (import.meta.env.DEV && !isTauri()) {
+    const { killPtyShim } = await import('./browserShims/pty');
+    killPtyShim(id);
+    return;
+  }
+  return ipcVoid(CMD.PTY_KILL, { id });
+};

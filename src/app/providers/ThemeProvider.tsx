@@ -1,6 +1,7 @@
 import { useEffect, type PropsWithChildren } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAppSelector } from '@/shared/state/hooks';
+import { isTauri } from '@/shared/tauri/invoke';
 
 const apply = (mode: 'light' | 'dark') => {
   const root = document.documentElement;
@@ -30,10 +31,16 @@ export const ThemeProvider = ({ children }: PropsWithChildren) => {
     const resolve = () => apply(theme === 'system' ? (mql.matches ? 'dark' : 'light') : theme);
     resolve();
     // Keep the native titlebar/traffic-light chrome in sync (null = follow OS).
-    try {
-      void getCurrentWindow().setTheme(theme === 'system' ? null : theme);
-    } catch {
-      /* plain-web dev: no Tauri window */
+    if (import.meta.env.DEV && !isTauri()) {
+      void import('@/shared/tauri/browserShims/window').then(({ setWindowThemeShim }) =>
+        setWindowThemeShim(theme === 'system' ? null : theme),
+      );
+    } else {
+      try {
+        void getCurrentWindow().setTheme(theme === 'system' ? null : theme);
+      } catch {
+        /* plain-web dev: no Tauri window */
+      }
     }
     if (theme !== 'system') return;
     mql.addEventListener('change', resolve);

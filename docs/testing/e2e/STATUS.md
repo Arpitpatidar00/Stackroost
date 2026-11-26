@@ -12,8 +12,8 @@ _(written in Phase 10)_
 | Phase | Name                       | Depends on | Status      |
 | ----- | -------------------------- | ---------- | ----------- |
 | 0     | Recon and baseline         | —          | DONE        |
-| 1     | Browser harness readiness  | 0          | IN_PROGRESS |
-| 2     | Mock backend v2            | 1          | TODO        |
+| 1     | Browser harness readiness  | 0          | DONE        |
+| 2     | Mock backend v2            | 1          | IN_PROGRESS |
 | 3     | Playwright framework       | 2          | TODO        |
 | 4     | Smoke suite                | 3          | TODO        |
 | 5     | Feature suites (5.01–5.25) | 4          | TODO        |
@@ -35,22 +35,22 @@ _(written in Phase 10)_
 
 ### Phase 1
 
-| Task                                                         | Status      | Evidence |
-| ------------------------------------------------------------ | ----------- | -------- |
-| 1.1 Browser shims (events, store, window/focus, notify, pty) | IN_PROGRESS |          |
-| 1.2 Shim unit tests                                          | TODO        |          |
-| 1.3 Prod-strip guard                                         | TODO        |          |
+| Task                                                         | Status | Evidence                                                                                                             |
+| ------------------------------------------------------------ | ------ | -------------------------------------------------------------------------------------------------------------------- |
+| 1.1 Browser shims (events, store, window/focus, notify, pty) | DONE   | src/shared/tauri/browserShims/{events,store,window,notify,pty}.ts + wired in 9 modules; WebKit 24-tab visit 0 errors |
+| 1.2 Shim unit tests                                          | DONE   | npx vitest run: 79/79 files (355 tests) incl. shims.test.ts (5 tests)                                                |
+| 1.3 Prod-strip guard                                         | DONE   | prodStrip.test.ts: 0 occurrences of \_\_SR_MOCK\_\_ in vite production build; lint/typecheck 0 errors                |
 
 ### Phase 2
 
-| Task                                       | Status | Evidence |
-| ------------------------------------------ | ------ | -------- |
-| 2.1 Split mock into src/shared/tauri/mock/ | TODO   |          |
-| 2.2 Registry + stateful mutations          | TODO   |          |
-| 2.3 Scenarios seeded from Rust goldens     | TODO   |          |
-| 2.4 window.**SR_MOCK** control API         | TODO   |          |
-| 2.5 Unmocked commands throw                | TODO   |          |
-| 2.6 Registry contract tests (100% CMD)     | TODO   |          |
+| Task                                       | Status      | Evidence |
+| ------------------------------------------ | ----------- | -------- |
+| 2.1 Split mock into src/shared/tauri/mock/ | IN_PROGRESS |          |
+| 2.2 Registry + stateful mutations          | TODO        |          |
+| 2.3 Scenarios seeded from Rust goldens     | TODO        |          |
+| 2.4 window.**SR_MOCK** control API         | TODO        |          |
+| 2.5 Unmocked commands throw                | TODO        |          |
+| 2.6 Registry contract tests (100% CMD)     | TODO        |          |
 
 ### Phase 3
 
