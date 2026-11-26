@@ -20,8 +20,8 @@ _(written in Phase 10)_
 | 6     | Cross-cutting suites       | 4, 5.01    | DONE        |
 | 7     | CI and hooks               | 4          | DONE        |
 | 8     | Real-backend integration   | 2          | DONE        |
-| 9     | Release smoke              | 7          | IN_PROGRESS |
-| 10    | Hardening and handover     | 5, 6, 7, 9 | TODO        |
+| 9     | Release smoke              | 7          | DONE        |
+| 10    | Hardening and handover     | 5, 6, 7, 9 | IN_PROGRESS |
 
 ## Tasks
 
@@ -133,11 +133,11 @@ _(written in Phase 10)_
 
 ### Phase 9
 
-| Task                         | Status | Evidence |
-| ---------------------------- | ------ | -------- |
-| 9.1 scripts/e2e/app-smoke.sh | TODO   |          |
-| 9.2 RELEASE-CHECKLIST.md     | TODO   |          |
-| 9.3 Linked from release.yml  | TODO   |          |
+| Task                         | Status | Evidence                                                                                             |
+| ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| 9.1 scripts/e2e/app-smoke.sh | DONE   | POSIX `sh` smoke script (`sh -n` passes; live `.app` run blocked by `BLOCKER-2` plugin version skew) |
+| 9.2 RELEASE-CHECKLIST.md     | DONE   | `docs/testing/e2e/RELEASE-CHECKLIST.md` covers pre-release gates, `.app` smoke, and manual checks    |
+| 9.3 Linked from release.yml  | DONE   | `.github/workflows/release.yml` runs `scripts/e2e/app-smoke.sh` on manual release builds             |
 
 ### Phase 10
 

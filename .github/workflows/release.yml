@@ -98,6 +98,10 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         run: npx tauri build $UPDATER_ARGS
 
+      - name: Release bundle smoke (manual run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: sh scripts/e2e/app-smoke.sh src-tauri/target/release/bundle/macos/Stackroost.app
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
