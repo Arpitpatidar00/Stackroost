@@ -19,12 +19,17 @@
     "dev:web": "vite --port 3000",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint src",
+    "typecheck": "tsc --noEmit && tsc -p e2e/tsconfig.json --noEmit",
+    "lint": "oxlint src e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "test:e2e:smoke": "playwright test -c e2e/playwright.config.ts --grep @smoke",
+    "test:e2e:ui": "playwright test -c e2e/playwright.config.ts --ui",
+    "test:e2e:update": "playwright test -c e2e/playwright.config.ts --grep @visual --update-snapshots",
+    "test:e2e:report": "playwright show-report",
     "test:remote": "sh scripts/remote-testbed/testbed.sh test",
     "test:machine": "cargo test --manifest-path src-tauri/Cargo.toml -- --ignored",
     "tauri": "tauri"
@@ -57,6 +62,8 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.2",
     "@tauri-apps/cli": "^2.12.0",
     "@types/react": "^19.2.17",

@@ -37,3 +37,6 @@ docs!docs/roadmap/
 .aistudio
 metadata.json
 .playwright-cli
+test-results/
+playwright-report/
+blob-report/

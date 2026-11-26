@@ -14,8 +14,8 @@ _(written in Phase 10)_
 | 0     | Recon and baseline         | —          | DONE        |
 | 1     | Browser harness readiness  | 0          | DONE        |
 | 2     | Mock backend v2            | 1          | DONE        |
-| 3     | Playwright framework       | 2          | IN_PROGRESS |
-| 4     | Smoke suite                | 3          | TODO        |
+| 3     | Playwright framework       | 2          | DONE        |
+| 4     | Smoke suite                | 3          | IN_PROGRESS |
 | 5     | Feature suites (5.01–5.25) | 4          | TODO        |
 | 6     | Cross-cutting suites       | 4, 5.01    | TODO        |
 | 7     | CI and hooks               | 4          | TODO        |
@@ -54,23 +54,23 @@ _(written in Phase 10)_
 
 ### Phase 3
 
-| Task                                             | Status      | Evidence |
-| ------------------------------------------------ | ----------- | -------- |
-| 3.1 Deps + browsers                              | IN_PROGRESS |          |
-| 3.2 playwright.config.ts                         | TODO        |          |
-| 3.3 Fixtures (mock, consoleGuard, app, axe)      | TODO        |          |
-| 3.4 AppShell page object                         | TODO        |          |
-| 3.5 npm scripts                                  | TODO        |          |
-| 3.6 vitest/oxlint/tsc/prettier/.gitignore wiring | TODO        |          |
-| 3.7 Hygiene guard                                | TODO        |          |
-| 3.8 e2e/README.md                                | TODO        |          |
+| Task                                             | Status | Evidence                                                                              |
+| ------------------------------------------------ | ------ | ------------------------------------------------------------------------------------- |
+| 3.1 Deps + browsers                              | DONE   | @playwright/test, @axe-core/playwright + WebKit installed                             |
+| 3.2 playwright.config.ts                         | DONE   | e2e/playwright.config.ts (WebKit, 1280x800, UTC, en-US, trace/video retain)           |
+| 3.3 Fixtures (mock, consoleGuard, app, axe)      | DONE   | e2e/fixtures/{test,mock,consoleGuard}.ts + not-in-Tauri guard                         |
+| 3.4 AppShell page object                         | DONE   | e2e/pages/AppShell.ts + ToastComponent + ServicesPage                                 |
+| 3.5 npm scripts                                  | DONE   | package.json: test:e2e, test:e2e:smoke, test:e2e:ui, test:e2e:update, test:e2e:report |
+| 3.6 vitest/oxlint/tsc/prettier/.gitignore wiring | DONE   | oxlint src e2e; tsc -p e2e/tsconfig.json; vitest ignores specs; .gitignore updated    |
+| 3.7 Hygiene guard                                | DONE   | e2e/guards.test.ts failed on bad sample, passed when removed (81/81, 364 tests)       |
+| 3.8 e2e/README.md                                | DONE   | e2e/README.md + template spec passed --repeat-each=5 (10/10 in 17.2s)                 |
 
 ### Phase 4
 
-| Task                                                  | Status | Evidence |
-| ----------------------------------------------------- | ------ | -------- |
-| 4.1 Smoke spec per tab (24)                           | TODO   |          |
-| 4.2 Shell smoke (nav, palette, theme, drawer, locked) | TODO   |          |
+| Task                                                  | Status      | Evidence |
+| ----------------------------------------------------- | ----------- | -------- |
+| 4.1 Smoke spec per tab (24)                           | IN_PROGRESS |          |
+| 4.2 Shell smoke (nav, palette, theme, drawer, locked) | TODO        |          |
 
 ### Phase 5 — per tab (rows a–m from PLAN §3 Phase 5)
 

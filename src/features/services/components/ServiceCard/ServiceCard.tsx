@@ -15,7 +15,7 @@ export const ServiceCard = ({ service }: ServiceCardProps) => {
   const dim = service.status !== 'notInstalled';
 
   return (
-    <div className={cardStyles}>
+    <section aria-label={service.displayName} className={cardStyles}>
       {/* Info region grows so the footer pins to the card bottom — every
           card in a row shares one height, and every action row lines up. */}
       <div className="flex-1">
@@ -65,6 +65,6 @@ export const ServiceCard = ({ service }: ServiceCardProps) => {
       <div className="mt-3 border-t border-border pt-2.5">
         <ServiceActions service={service} />
       </div>
-    </div>
+    </section>
   );
 };
