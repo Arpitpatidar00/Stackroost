@@ -322,4 +322,12 @@ Generated in Phase 0.2 on branch `test/e2e-automation`.
 
 ## 5. Browser-mode failures (Phase 0.3)
 
-_(Pending Phase 0.3 WebKit visit)_
+Visited `http://localhost:1420` in Playwright WebKit (`1280x800`) across all 24 tabs (`home` through `settings`):
+
+- `pageerror`: 0
+- `console.error`: 0
+- Blank pages: 0 (all 24 tabs rendered non-empty content)
+- Notes:
+  - `notify.ts` (`setTrayTitle`, `setTrayServices`, `setTrayServers`) calls `@tauri-apps/api/core` `invoke()` directly outside `invoke.ts` and swallows rejections in `.catch(() => {})`.
+  - `events.ts`, `window.ts`, `focus.ts`, `ThemeProvider.tsx`, and `*Persist.ts` all wrap Tauri calls in `try/catch` and fall back silently, which prevents crashes on initial load but provides no test control (`__SR_MOCK__.emit`, `__SR_MOCK__.notifications()`, etc.).
+  - Unmocked `CMD` queries in `mockBackend.ts` fall through to `default: return []`, causing zod validation errors in React Query UI states on tabs whose queries return objects rather than arrays.

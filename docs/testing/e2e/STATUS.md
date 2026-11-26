@@ -11,8 +11,8 @@ _(written in Phase 10)_
 
 | Phase | Name                       | Depends on | Status      |
 | ----- | -------------------------- | ---------- | ----------- |
-| 0     | Recon and baseline         | —          | IN_PROGRESS |
-| 1     | Browser harness readiness  | 0          | TODO        |
+| 0     | Recon and baseline         | —          | DONE        |
+| 1     | Browser harness readiness  | 0          | IN_PROGRESS |
 | 2     | Mock backend v2            | 1          | TODO        |
 | 3     | Playwright framework       | 2          | TODO        |
 | 4     | Smoke suite                | 3          | TODO        |
@@ -27,19 +27,19 @@ _(written in Phase 10)_
 
 ### Phase 0
 
-| Task                                                 | Status      | Evidence                                                                                                                      |
-| ---------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 0.1 Baseline gates recorded                          | DONE        | npm ci ok; lint/typecheck ok; vitest 77/77 (349); build 246.93kB; cargo fmt/clippy ok; cargo test 451 ok / 2 fail (BLOCKER-1) |
-| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | DONE        | docs/testing/e2e/INVENTORY.md: 24 tabs, 252 CMDs (111 mocked, 141 unmocked), 9 Tauri imports, 13 UI bugs                      |
-| 0.3 Browser-mode failures recorded                   | IN_PROGRESS |                                                                                                                               |
+| Task                                                 | Status | Evidence                                                                                                                      |
+| ---------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| 0.1 Baseline gates recorded                          | DONE   | npm ci ok; lint/typecheck ok; vitest 77/77 (349); build 246.93kB; cargo fmt/clippy ok; cargo test 451 ok / 2 fail (BLOCKER-1) |
+| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | DONE   | docs/testing/e2e/INVENTORY.md: 24 tabs, 252 CMDs (111 mocked, 141 unmocked), 9 Tauri imports, 13 UI bugs                      |
+| 0.3 Browser-mode failures recorded                   | DONE   | WebKit 24-tab visit: 0 pageerror, 0 console.error, 0 blank pages (details in INVENTORY.md §5)                                 |
 
 ### Phase 1
 
-| Task                                                         | Status | Evidence |
-| ------------------------------------------------------------ | ------ | -------- |
-| 1.1 Browser shims (events, store, window/focus, notify, pty) | TODO   |          |
-| 1.2 Shim unit tests                                          | TODO   |          |
-| 1.3 Prod-strip guard                                         | TODO   |          |
+| Task                                                         | Status      | Evidence |
+| ------------------------------------------------------------ | ----------- | -------- |
+| 1.1 Browser shims (events, store, window/focus, notify, pty) | IN_PROGRESS |          |
+| 1.2 Shim unit tests                                          | TODO        |          |
+| 1.3 Prod-strip guard                                         | TODO        |          |
 
 ### Phase 2
 
