@@ -16,8 +16,8 @@ _(written in Phase 10)_
 | 2     | Mock backend v2            | 1          | DONE        |
 | 3     | Playwright framework       | 2          | DONE        |
 | 4     | Smoke suite                | 3          | DONE        |
-| 5     | Feature suites (5.01–5.25) | 4          | IN_PROGRESS |
-| 6     | Cross-cutting suites       | 4, 5.01    | TODO        |
+| 5     | Feature suites (5.01–5.25) | 4          | DONE        |
+| 6     | Cross-cutting suites       | 4, 5.01    | IN_PROGRESS |
 | 7     | CI and hooks               | 4          | TODO        |
 | 8     | Real-backend integration   | 2          | TODO        |
 | 9     | Release smoke              | 7          | TODO        |
@@ -94,13 +94,13 @@ _(written in Phase 10)_
 | 5.16      | domains   | ✓   | n/a | n/a | n/a | n/a | n/a | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
 | 5.17      | projects  | ✓   | ✓   | ✓   | ✓   | n/a | n/a | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
 | 5.18      | devices   | ✓   | ✓   | ✓   | ✓   | n/a | n/a | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
-| 5.19      | releases  |     |     |     |     |     |     |                 |     |                  |                |                  |     |     | TODO   |
-| 5.20      | sessions  |     |     |     |     |     |     |                 |     |                  |                |                  |     |     | TODO   |
-| 5.21      | archiver  |     |     |     |     |     |     |                 |     |                  |                |                  |     |     | TODO   |
-| 5.22      | toolbox   |     |     |     |     |     |     |                 |     |                  |                |                  |     |     | TODO   |
-| 5.23      | settings  |     |     |     |     |     |     |                 |     |                  |                |                  |     |     | TODO   |
-| 5.24      | home      |     |     |     |     |     |     |                 |     |                  |                |                  |     |     | TODO   |
-| 5.25      | license   |     |     |     |     |     |     |                 |     |                  |                |                  |     |     | TODO   |
+| 5.19      | releases  | ✓   | n/a | n/a | n/a | n/a | n/a | n/a (read-only) | n/a | n/a              | n/a (on-open)  | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.20      | sessions  | ✓   | ✓   | n/a | n/a | n/a | n/a | n/a (read-only) | n/a | n/a              | n/a (Redux)    | n/a (no consent) | ✓   | ✓   | DONE   |
+| 5.21      | archiver  | ✓   | ✓   | ✓   | ✓   | n/a | n/a | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.22      | toolbox   | ✓   | n/a | n/a | n/a | n/a | n/a | n/a (offline)   | n/a | n/a              | n/a (in-mem)   | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.23      | settings  | ✓   | n/a | n/a | n/a | n/a | n/a | n/a (single)    | n/a | n/a              | n/a (store)    | ✓                | ✓   | ✓   | DONE   |
+| 5.24      | home      | ✓   | n/a | n/a | n/a | n/a | n/a | n/a (summary)   | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.25      | license   | ✓   | n/a | n/a | n/a | n/a | n/a | n/a (single)    | n/a | n/a              | n/a (single)   | n/a (no consent) | ✓   | n/a | DONE   |
 
 ### Phase 6
 
