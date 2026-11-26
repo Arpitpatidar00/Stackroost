@@ -30,8 +30,8 @@ _(written in Phase 10)_
 | Task                                                 | Status      | Evidence                                                                                                                      |
 | ---------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | 0.1 Baseline gates recorded                          | DONE        | npm ci ok; lint/typecheck ok; vitest 77/77 (349); build 246.93kB; cargo fmt/clippy ok; cargo test 451 ok / 2 fail (BLOCKER-1) |
-| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | IN_PROGRESS |                                                                                                                               |
-| 0.3 Browser-mode failures recorded                   | TODO        |                                                                                                                               |
+| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | DONE        | docs/testing/e2e/INVENTORY.md: 24 tabs, 252 CMDs (111 mocked, 141 unmocked), 9 Tauri imports, 13 UI bugs                      |
+| 0.3 Browser-mode failures recorded                   | IN_PROGRESS |                                                                                                                               |
 
 ### Phase 1
 
