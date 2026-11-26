@@ -18,7 +18,7 @@ export async function ipc<T>(
   let raw: unknown;
   try {
     if (import.meta.env.DEV && !isTauri()) {
-      raw = await (await import('./mockBackend')).mockInvoke(cmd, args);
+      raw = await (await import('./mock')).mockInvoke(cmd, args);
     } else {
       raw = await invoke(cmd, args);
     }
@@ -36,7 +36,7 @@ export async function ipc<T>(
 export async function ipcVoid(cmd: string, args?: Record<string, unknown>): Promise<void> {
   try {
     if (import.meta.env.DEV && !isTauri()) {
-      await (await import('./mockBackend')).mockInvokeVoid(cmd, args);
+      await (await import('./mock')).mockInvokeVoid(cmd, args);
     } else {
       await invoke(cmd, args);
     }

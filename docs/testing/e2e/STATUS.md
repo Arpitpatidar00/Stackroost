@@ -13,8 +13,8 @@ _(written in Phase 10)_
 | ----- | -------------------------- | ---------- | ----------- |
 | 0     | Recon and baseline         | —          | DONE        |
 | 1     | Browser harness readiness  | 0          | DONE        |
-| 2     | Mock backend v2            | 1          | IN_PROGRESS |
-| 3     | Playwright framework       | 2          | TODO        |
+| 2     | Mock backend v2            | 1          | DONE        |
+| 3     | Playwright framework       | 2          | IN_PROGRESS |
 | 4     | Smoke suite                | 3          | TODO        |
 | 5     | Feature suites (5.01–5.25) | 4          | TODO        |
 | 6     | Cross-cutting suites       | 4, 5.01    | TODO        |
@@ -43,27 +43,27 @@ _(written in Phase 10)_
 
 ### Phase 2
 
-| Task                                       | Status      | Evidence |
-| ------------------------------------------ | ----------- | -------- |
-| 2.1 Split mock into src/shared/tauri/mock/ | IN_PROGRESS |          |
-| 2.2 Registry + stateful mutations          | TODO        |          |
-| 2.3 Scenarios seeded from Rust goldens     | TODO        |          |
-| 2.4 window.**SR_MOCK** control API         | TODO        |          |
-| 2.5 Unmocked commands throw                | TODO        |          |
-| 2.6 Registry contract tests (100% CMD)     | TODO        |          |
+| Task                                       | Status | Evidence                                                                                                        |
+| ------------------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------- |
+| 2.1 Split mock into src/shared/tauri/mock/ | DONE   | Split 1,721-line mockBackend.ts into src/shared/tauri/mock/{index,registry,state,control,types}.ts + 10 domains |
+| 2.2 Registry + stateful mutations          | DONE   | All 252 CMD entries in REGISTRY with stateful mutation handlers                                                 |
+| 2.3 Scenarios seeded from Rust goldens     | DONE   | 5 scenarios (default, empty, errors, locked, large) seeded from fixtures/**/contracts*.json                     |
+| 2.4 window.**SR_MOCK** control API         | DONE   | control.ts exposes reset, failNext, delay, set, calls, emit, notifications                                      |
+| 2.5 Unmocked commands throw                | DONE   | Unknown commands throw IpcError('unknown', 'unmocked: <cmd>')                                                   |
+| 2.6 Registry contract tests (100% CMD)     | DONE   | vitest 80/80 (363 tests) incl. registry.contract.test.ts; WebKit 24-tab visit 0 errors                          |
 
 ### Phase 3
 
-| Task                                             | Status | Evidence |
-| ------------------------------------------------ | ------ | -------- |
-| 3.1 Deps + browsers                              | TODO   |          |
-| 3.2 playwright.config.ts                         | TODO   |          |
-| 3.3 Fixtures (mock, consoleGuard, app, axe)      | TODO   |          |
-| 3.4 AppShell page object                         | TODO   |          |
-| 3.5 npm scripts                                  | TODO   |          |
-| 3.6 vitest/oxlint/tsc/prettier/.gitignore wiring | TODO   |          |
-| 3.7 Hygiene guard                                | TODO   |          |
-| 3.8 e2e/README.md                                | TODO   |          |
+| Task                                             | Status      | Evidence |
+| ------------------------------------------------ | ----------- | -------- |
+| 3.1 Deps + browsers                              | IN_PROGRESS |          |
+| 3.2 playwright.config.ts                         | TODO        |          |
+| 3.3 Fixtures (mock, consoleGuard, app, axe)      | TODO        |          |
+| 3.4 AppShell page object                         | TODO        |          |
+| 3.5 npm scripts                                  | TODO        |          |
+| 3.6 vitest/oxlint/tsc/prettier/.gitignore wiring | TODO        |          |
+| 3.7 Hygiene guard                                | TODO        |          |
+| 3.8 e2e/README.md                                | TODO        |          |
 
 ### Phase 4
 

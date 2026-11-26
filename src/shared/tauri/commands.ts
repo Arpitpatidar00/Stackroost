@@ -255,3 +255,5 @@ export const CMD = {
   DIAG_CLEAR_ERRORS: 'diag_clear_errors',
   DIAG_REPORT: 'diag_report',
 } as const;
+
+export type CmdName = (typeof CMD)[keyof typeof CMD];
