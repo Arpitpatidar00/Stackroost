@@ -31,6 +31,7 @@
     "test:e2e:update": "playwright test -c e2e/playwright.config.ts --grep @visual --update-snapshots",
     "test:e2e:report": "playwright show-report",
     "test:remote": "sh scripts/remote-testbed/testbed.sh test",
+    "test:docker-lab": "sh scripts/docker-lab/lab.sh test",
     "test:machine": "cargo test --manifest-path src-tauri/Cargo.toml -- --ignored",
     "tauri": "tauri"
   },

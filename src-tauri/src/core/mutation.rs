@@ -203,10 +203,19 @@ impl Drop for MutationGuard {
     }
 }
 
+fn is_test_process() -> bool {
+    cfg!(test)
+        || std::env::var_os("RUST_TEST_THREADS").is_some()
+        || std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().and_then(|d| d.file_name()).map(|n| n == "deps"))
+            .unwrap_or(false)
+}
+
 fn journal_path() -> Option<PathBuf> {
-    // Tests drop guards too — never let `cargo test` write into the user's
-    // real audit trail (it had filled it with "freed 10MB" fakes).
-    if cfg!(test) {
+    // Tests drop guards too — never let `cargo test` (unit or integration) write
+    // into the user's real audit trail.
+    if is_test_process() {
         return Some(std::env::temp_dir().join(format!(
             "stackroost-test-mutations-{}.jsonl",
             std::process::id()

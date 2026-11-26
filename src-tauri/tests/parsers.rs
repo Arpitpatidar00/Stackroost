@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use stackroost_lib::core::util::launchctl::parse_launchctl;
+use stackroost_lib::core::util::lsof::parse_listening_ports;
+use stackroost_lib::core::util::ps::parse_ps;
 use stackroost_lib::services::cloud::{parse_cost_explorer_json, parse_ec2_instances_json};
 use stackroost_lib::services::databases::{parse_csv_line, parse_mysql_tsv, parse_psql_csv};
 use stackroost_lib::services::devices::{parse_emulator_avds, parse_simctl_json};
@@ -889,4 +892,33 @@ fn test_releases_package_json_happy() {
 fn test_releases_package_json_malformed() {
     let invalid = "{ not a valid json }";
     assert_eq!(parse_package_json_version(invalid), None);
+}
+
+#[test]
+fn test_core_util_lsof_listen_fixture() {
+    let raw = include_str!("../../fixtures/lsof-listen.txt");
+    let ports = parse_listening_ports(raw);
+    assert_eq!(ports.get(&44734), Some(&5432));
+    assert_eq!(ports.get(&99615), Some(&6379));
+    assert!(parse_listening_ports("").is_empty());
+    assert!(parse_listening_ports("not a valid lsof line\n").is_empty());
+}
+
+#[test]
+fn test_core_util_launchctl_fixture() {
+    let raw = include_str!("../../fixtures/launchctl-list.txt");
+    let map = parse_launchctl(raw);
+    assert_eq!(map.get("redis"), Some(&99615));
+    assert!(parse_launchctl("").is_empty());
+    assert!(parse_launchctl("- 0 com.example.stopped\n").is_empty());
+}
+
+#[test]
+fn test_core_util_ps_fixture() {
+    let raw = include_str!("../../fixtures/ps-stats.txt");
+    let map = parse_ps(raw);
+    assert_eq!(map.get(&44734).map(|s| s.rss_bytes), Some(5200 * 1024));
+    assert_eq!(map.get(&99615).map(|s| s.rss_bytes), Some(2160 * 1024));
+    assert!(parse_ps("").is_empty());
+    assert!(parse_ps("bad pid row\n").is_empty());
 }

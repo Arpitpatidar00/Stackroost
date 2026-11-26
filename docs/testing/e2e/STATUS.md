@@ -19,8 +19,8 @@ _(written in Phase 10)_
 | 5     | Feature suites (5.01–5.25) | 4          | DONE        |
 | 6     | Cross-cutting suites       | 4, 5.01    | DONE        |
 | 7     | CI and hooks               | 4          | DONE        |
-| 8     | Real-backend integration   | 2          | IN_PROGRESS |
-| 9     | Release smoke              | 7          | TODO        |
+| 8     | Real-backend integration   | 2          | DONE        |
+| 9     | Release smoke              | 7          | IN_PROGRESS |
 | 10    | Hardening and handover     | 5, 6, 7, 9 | TODO        |
 
 ## Tasks
@@ -124,12 +124,12 @@ _(written in Phase 10)_
 
 ### Phase 8
 
-| Task                                                  | Status | Evidence |
-| ----------------------------------------------------- | ------ | -------- |
-| 8.1 Parser fixtures for every parser                  | TODO   |          |
-| 8.2 Remote testbed + docker-lab one-command + nightly | TODO   |          |
-| 8.3 cargo test writes only to temp dirs               | TODO   |          |
-| 8.4 Goldens for every mocked DTO                      | TODO   |          |
+| Task                                                  | Status | Evidence                                                                                                                 |
+| ----------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| 8.1 Parser fixtures for every parser                  | DONE   | `src-tauri/tests/parsers.rs` (85/85 passed, including `lsof-listen`, `launchctl-list`, `ps-stats` fixtures)              |
+| 8.2 Remote testbed + docker-lab one-command + nightly | DONE   | `scripts/docker-lab/lab.sh` (`npm run test:docker-lab` passed) + `integration-nightly` job in `.github/workflows/ci.yml` |
+| 8.3 cargo test writes only to temp dirs               | DONE   | `src-tauri/src/core/mutation.rs` `is_test_process()` redirects integration + unit tests to `temp_dir`                    |
+| 8.4 Goldens for every mocked DTO                      | DONE   | `registry.contract.test.ts` validates all 252 `CMD`s + 6 golden fixture files against zod schemas                        |
 
 ### Phase 9
 
