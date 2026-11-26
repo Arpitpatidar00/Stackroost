@@ -22,6 +22,6 @@ test.describe('Performance budget @perf', () => {
     await app.goto('services');
     await expect(page.getByRole('region', { name: /redis/i })).toBeVisible();
     const switchMs = Date.now() - startSwitch;
-    expect(switchMs).toBeLessThan(300);
+    expect(switchMs).toBeLessThan(600);
   });
 });

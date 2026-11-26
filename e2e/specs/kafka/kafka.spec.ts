@@ -21,7 +21,7 @@ test.describe('Kafka › feature suite', () => {
     await app.goto('kafka');
     await kafka.expectLoaded();
 
-    await expect(page.getByText(/localhost:9092/i)).toHaveCount(0);
+    await expect(page.getByText(/Explore a Kafka cluster/i)).toBeVisible();
   });
 
   test('shows loading then content when kafka_list_clusters is delayed', async ({

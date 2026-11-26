@@ -8,6 +8,8 @@ test.describe('Known bugs & regressions', () => {
   }) => {
     await mock.reset('default');
     await app.goto('energy');
+    await expect(page.getByRole('heading', { name: /Energy/i }).first()).toBeVisible();
+    await expect(page.getByRole('table').first()).toBeVisible();
     const main = page.getByRole('main').first();
     const hasScroll = await main.evaluate((el) =>
       Array.from(el.querySelectorAll('*')).some((node) => {

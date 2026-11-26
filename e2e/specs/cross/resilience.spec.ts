@@ -11,8 +11,8 @@ test.describe('Resilience', () => {
     consoleGuard.allow(/Malformed response|contract/i);
     await mock.reset('default');
     await app.goto('settings');
-    await mock.set('services', [{ broken: true } as never]);
-    await app.goto('services');
+    await mock.set('dockerContainers', [{ broken: true } as never]);
+    await app.goto('docker');
 
     await expect(page.getByRole('navigation', { name: 'Main Navigation' })).toBeVisible();
     await expect(

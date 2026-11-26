@@ -49,11 +49,11 @@ export class AppShell {
     );
 
     await this.page.goto('/');
-    const inTauri = await this.page.evaluate(() => '__TAURI_INTERNALS__' in window);
-    expect(inTauri, 'E2E tests must never run inside Tauri').toBe(false);
-
     const nav = this.page.getByRole('navigation', { name: 'Main Navigation' });
     await expect(nav).toBeVisible({ timeout: 15_000 });
+
+    const inTauri = await this.page.evaluate(() => '__TAURI_INTERNALS__' in window);
+    expect(inTauri, 'E2E tests must never run inside Tauri').toBe(false);
   }
 
   async goto(tab: Tab): Promise<void> {

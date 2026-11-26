@@ -41,7 +41,7 @@ test.describe('Services › feature suite', () => {
     await expect(page.getByRole('region', { name: /redis/i })).toBeVisible({ timeout: 10_000 });
   });
 
-  test('surfaces query error and recovers on retry', async ({ page, mock, app, consoleGuard }) => {
+  test('surfaces query error and recovers on retry', async ({ mock, app, consoleGuard }) => {
     consoleGuard.allow(/Simulated|io|Failed/i);
     await mock.reset('default');
     await app.goto('home');

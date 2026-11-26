@@ -32,10 +32,14 @@ npm run setup        # fresh-Mac setup: checks Xcode CLT, brew, node ≥22.12, r
 npm start            # the app (= tauri dev, vite on :1420); npm run dev is browser-only, IPC calls fail
 npm run release      # = tauri build → src-tauri/target/release/bundle/ (first Rust build takes minutes)
 
-npm run typecheck    # tsc --noEmit
-npm run lint         # oxlint src   (not eslint)
+npm run typecheck    # tsc --noEmit && tsc -p e2e/tsconfig.json --noEmit
+npm run lint         # oxlint src e2e   (not eslint)
 npm run format       # prettier --write .
 npm test             # vitest run
+npm run test:e2e     # playwright WebKit E2E suite (auto-starts Vite dev server)
+npm run test:e2e:smoke  # fast @smoke E2E tier
+npm run test:docker-lab # local Docker/DB lab smoke (requires Docker)
+npm run test:remote     # local SSH+Docker integration tests (requires Docker)
 npx vitest run src/shared/brew/reconcile.test.ts     # single file
 npx vitest run -t "reconcile merges intent"          # single test by name
 
@@ -56,7 +60,7 @@ Git hooks (lefthook): **pre-commit** = oxlint + prettier + `cargo fmt --check` o
 `src/shared/tauri/invoke.ts` is the **only** module that imports `@tauri-apps/api/core`. Everything
 crosses through `ipc(cmd, args, zodSchema)` (validates the Rust response) or `ipcVoid` (mutations).
 
-Adding or changing a command touches **four** places, all of which must agree:
+Adding or changing a command touches **five** places, all of which must agree:
 
 1. `src-tauri/src/commands/<domain>.rs` — `#[tauri::command]`, returns `AppResult<T>`; DTOs are
    `#[serde(rename_all = "camelCase")]`.
@@ -64,6 +68,8 @@ Adding or changing a command touches **four** places, all of which must agree:
 3. `src/shared/tauri/commands.ts` — add the name to `CMD` (no raw invoke strings anywhere).
 4. A zod schema mirroring the Rust DTO field-for-field (`shared/tauri/schemas.ts`,
    `shared/brew/schemas.ts`, or `features/<domain>/api/*.schema.ts`).
+5. `src/shared/tauri/mock/domains/<domain>.ts` + `src/shared/tauri/mock/registry.ts` — mock handler
+   and schema contract entry (`registry.contract.test.ts` enforces 100% `CMD` coverage).
 
 Errors: Rust `AppError` serializes to `{kind, message, detail}` → `IpcError` on the JS side.
 `app/queryClient.ts` toasts every query/mutation failure centrally — except `kind: 'cancelled'`
@@ -155,9 +161,11 @@ is on (Babel plugin) — don't hand-add `useMemo`/`useCallback` for memoization 
 ### Tests
 
 Vitest runs in a **node** environment (no jsdom) — tests cover pure logic: schemas, reconcile,
-formatters, power-state, report helpers. Rust logic lives in `#[cfg(test)] mod tests` next to the
-code, with real command output captured in `fixtures/` for the parsers (`lsof`, `ps`, `launchctl`,
-`brew`). Tests that hit real brew are `#[ignore]`d.
+formatters, power-state, report helpers, and mock registry contracts. Playwright E2E tests
+(`e2e/`) run in **WebKit** against the Vite dev server and the golden-seeded mock backend
+(`src/shared/tauri/mock/`); see `e2e/README.md` for conventions and flake policy. Rust logic lives
+in `#[cfg(test)] mod tests` next to the code, with real command output captured in `fixtures/` for
+the parsers (`lsof`, `ps`, `launchctl`, `brew`). Tests that hit real brew are `#[ignore]`d.
 
 ## Reference docs
 

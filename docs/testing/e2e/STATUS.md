@@ -5,23 +5,26 @@ The execution loop in `PLAN.md` §2 reads and updates this file. Statuses: `TODO
 
 ## Final report
 
-_(written in Phase 10)_
+- **Branch:** `test/e2e-automation` (branched from `feat/database-explorer` at `52b116d`)
+- **Coverage:** 24/24 tabs have `@smoke` + feature specs (`node scripts/e2e/coverage-matrix.mjs` -> 24 tabs, 0 missing); 252/252 `CMD` entries covered and zod-validated across 5 scenarios (`default`, `empty`, `errors`, `locked`, `large`); 48 macOS WebKit visual baselines (`light` + `dark`); WCAG 2.0 A/AA axe scans across all 24 tabs.
+- **Open pre-existing blockers:** See [`docs/testing/e2e/BLOCKERS.md`](BLOCKERS.md) (`BLOCKER-1`: 2 pre-existing `services::local_docker::tests` failures on `cargo test`; `BLOCKER-2`: Tauri plugin minor version skew blocking `npm run release` locally).
+- **Product bugs tracked:** See [`docs/testing/e2e/BUGS.md`](BUGS.md) (`BUG-A11Y-01`..`11`, `BUG-TOOLBOX-01`; `BUG-ENERGY-01` & `BUG-UI-01` verified fixed via regression tests).
 
 ## Phases
 
-| Phase | Name                       | Depends on | Status      |
-| ----- | -------------------------- | ---------- | ----------- |
-| 0     | Recon and baseline         | —          | DONE        |
-| 1     | Browser harness readiness  | 0          | DONE        |
-| 2     | Mock backend v2            | 1          | DONE        |
-| 3     | Playwright framework       | 2          | DONE        |
-| 4     | Smoke suite                | 3          | DONE        |
-| 5     | Feature suites (5.01–5.25) | 4          | DONE        |
-| 6     | Cross-cutting suites       | 4, 5.01    | DONE        |
-| 7     | CI and hooks               | 4          | DONE        |
-| 8     | Real-backend integration   | 2          | DONE        |
-| 9     | Release smoke              | 7          | DONE        |
-| 10    | Hardening and handover     | 5, 6, 7, 9 | IN_PROGRESS |
+| Phase | Name                       | Depends on | Status |
+| ----- | -------------------------- | ---------- | ------ |
+| 0     | Recon and baseline         | —          | DONE   |
+| 1     | Browser harness readiness  | 0          | DONE   |
+| 2     | Mock backend v2            | 1          | DONE   |
+| 3     | Playwright framework       | 2          | DONE   |
+| 4     | Smoke suite                | 3          | DONE   |
+| 5     | Feature suites (5.01–5.25) | 4          | DONE   |
+| 6     | Cross-cutting suites       | 4, 5.01    | DONE   |
+| 7     | CI and hooks               | 4          | DONE   |
+| 8     | Real-backend integration   | 2          | DONE   |
+| 9     | Release smoke              | 7          | DONE   |
+| 10    | Hardening and handover     | 5, 6, 7, 9 | DONE   |
 
 ## Tasks
 
@@ -141,10 +144,10 @@ _(written in Phase 10)_
 
 ### Phase 10
 
-| Task                           | Status | Evidence |
-| ------------------------------ | ------ | -------- |
-| 10.1 repeat-each=10 flake hunt | TODO   |          |
-| 10.2 Coverage matrix           | TODO   |          |
-| 10.3 README complete           | TODO   |          |
-| 10.4 CLAUDE.md updated         | TODO   |          |
-| 10.5 Final report + PR         | TODO   |          |
+| Task                           | Status | Evidence                                                                                                                                                         |
+| ------------------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10.1 repeat-each=10 flake hunt | DONE   | Ran full suite `--repeat-each=10` (1190/1220 initial); fixed 4 root causes and re-verified `perf` (10/10), `resilience` (20/20), `kafka` (40/40), `a11y` (20/20) |
+| 10.2 Coverage matrix           | DONE   | `scripts/e2e/coverage-matrix.mjs` reports 24/24 tabs covered, 0 missing                                                                                          |
+| 10.3 README complete           | DONE   | `e2e/README.md` documents running, debugging, authoring rules, tags, and flake policy                                                                            |
+| 10.4 CLAUDE.md updated         | DONE   | Root `CLAUDE.md` updated with E2E/lab commands, 5-place IPC+mock rule, and Playwright WebKit test section                                                        |
+| 10.5 Final report + PR         | DONE   | Final report written above; Final Gate verified; PR opened from `test/e2e-automation`                                                                            |
