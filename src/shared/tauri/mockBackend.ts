@@ -415,6 +415,15 @@ const memoryData = {
 
 export async function mockInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   switch (cmd) {
+    case CMD.LICENSE_STATUS:
+      return {
+        enforced: false,
+        activated: false,
+        plan: null,
+        modules: [],
+        features: [],
+        expiresAt: null,
+      };
     case CMD.GET_APP_CONTEXT:
       return {
         platform: 'macos',

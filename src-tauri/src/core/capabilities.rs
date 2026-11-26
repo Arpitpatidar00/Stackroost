@@ -99,6 +99,20 @@ pub fn command_module(cmd: &str) -> Option<&'static str> {
     }
 }
 
+/// The paid feature inside a module that `cmd` needs, beyond the module itself.
+pub fn command_feature(cmd: &str) -> Option<&'static str> {
+    match cmd {
+        "maclean_deep_scan" => Some("maclean.deep_scan"),
+        "maclean_clean"
+        | "maclean_delete_path"
+        | "maclean_clean_projects"
+        | "maclean_clean_appdata"
+        | "maclean_ghost_clean"
+        | "maclean_duplicates_delete" => Some("maclean.clean"),
+        _ => None,
+    }
+}
+
 /// May `cmd` run under these settings? Core commands always may; module
 /// commands follow `module_enabled` (fails open, like the frontend).
 pub fn command_allowed(settings: Option<&serde_json::Value>, cmd: &str) -> bool {
@@ -199,5 +213,17 @@ mod tests {
         assert_eq!(command_module("confirm_bulk"), None);
         assert_eq!(command_module("consent_get_all"), None);
         assert_eq!(command_module("net_get_declared_destinations"), None);
+        // Must answer while every module is locked, or nobody could activate.
+        assert_eq!(command_module("license_status"), None);
+        assert_eq!(command_module("license_activate"), None);
+        assert_eq!(
+            command_feature("maclean_deep_scan"),
+            Some("maclean.deep_scan")
+        );
+        assert_eq!(
+            command_feature("maclean_ghost_clean"),
+            Some("maclean.clean")
+        );
+        assert_eq!(command_feature("maclean_scan"), None);
     }
 }

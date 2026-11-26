@@ -4,6 +4,9 @@ import { useAppSelector } from '@/shared/state/hooks';
 
 const apply = (mode: 'light' | 'dark') => {
   const root = document.documentElement;
+  // Already applied (the theme transition sets it before storing the choice):
+  // flipping `theme-switching` now would cut its crossfade short.
+  if (root.dataset.theme === mode) return;
   // Suppress transitions for the flip frame → instant, native theme switch.
   root.classList.add('theme-switching');
   root.dataset.theme = mode;

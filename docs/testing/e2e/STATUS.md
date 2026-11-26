@@ -1,0 +1,150 @@
+# E2E Automation — Status
+
+The execution loop in `PLAN.md` §2 reads and updates this file. Statuses: `TODO`, `IN_PROGRESS`,
+`DONE`, `BLOCKED (BLOCKER-n)`, `n/a (reason)`. Evidence = the command run + its summary line.
+
+## Final report
+
+_(written in Phase 10)_
+
+## Phases
+
+| Phase | Name                       | Depends on | Status |
+| ----- | -------------------------- | ---------- | ------ |
+| 0     | Recon and baseline         | —          | TODO   |
+| 1     | Browser harness readiness  | 0          | TODO   |
+| 2     | Mock backend v2            | 1          | TODO   |
+| 3     | Playwright framework       | 2          | TODO   |
+| 4     | Smoke suite                | 3          | TODO   |
+| 5     | Feature suites (5.01–5.25) | 4          | TODO   |
+| 6     | Cross-cutting suites       | 4, 5.01    | TODO   |
+| 7     | CI and hooks               | 4          | TODO   |
+| 8     | Real-backend integration   | 2          | TODO   |
+| 9     | Release smoke              | 7          | TODO   |
+| 10    | Hardening and handover     | 5, 6, 7, 9 | TODO   |
+
+## Tasks
+
+### Phase 0
+
+| Task                                                 | Status | Evidence |
+| ---------------------------------------------------- | ------ | -------- |
+| 0.1 Baseline gates recorded                          | TODO   |          |
+| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | TODO   |          |
+| 0.3 Browser-mode failures recorded                   | TODO   |          |
+
+### Phase 1
+
+| Task                                                         | Status | Evidence |
+| ------------------------------------------------------------ | ------ | -------- |
+| 1.1 Browser shims (events, store, window/focus, notify, pty) | TODO   |          |
+| 1.2 Shim unit tests                                          | TODO   |          |
+| 1.3 Prod-strip guard                                         | TODO   |          |
+
+### Phase 2
+
+| Task                                       | Status | Evidence |
+| ------------------------------------------ | ------ | -------- |
+| 2.1 Split mock into src/shared/tauri/mock/ | TODO   |          |
+| 2.2 Registry + stateful mutations          | TODO   |          |
+| 2.3 Scenarios seeded from Rust goldens     | TODO   |          |
+| 2.4 window.**SR_MOCK** control API         | TODO   |          |
+| 2.5 Unmocked commands throw                | TODO   |          |
+| 2.6 Registry contract tests (100% CMD)     | TODO   |          |
+
+### Phase 3
+
+| Task                                             | Status | Evidence |
+| ------------------------------------------------ | ------ | -------- |
+| 3.1 Deps + browsers                              | TODO   |          |
+| 3.2 playwright.config.ts                         | TODO   |          |
+| 3.3 Fixtures (mock, consoleGuard, app, axe)      | TODO   |          |
+| 3.4 AppShell page object                         | TODO   |          |
+| 3.5 npm scripts                                  | TODO   |          |
+| 3.6 vitest/oxlint/tsc/prettier/.gitignore wiring | TODO   |          |
+| 3.7 Hygiene guard                                | TODO   |          |
+| 3.8 e2e/README.md                                | TODO   |          |
+
+### Phase 4
+
+| Task                                                  | Status | Evidence |
+| ----------------------------------------------------- | ------ | -------- |
+| 4.1 Smoke spec per tab (24)                           | TODO   |          |
+| 4.2 Shell smoke (nav, palette, theme, drawer, locked) | TODO   |          |
+
+### Phase 5 — per tab (rows a–m from PLAN §3 Phase 5)
+
+| Sub-phase | Tab       | a   | b   | c   | d   | e   | f   | g   | h   | i   | j   | k   | l   | m   | Status |
+| --------- | --------- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ------ |
+| 5.01      | services  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.02      | ports     |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.03      | packages  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.04      | storage   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.05      | memory    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.06      | energy    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.07      | doctor    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.08      | servers   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.09      | docker    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.10      | databases |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.11      | kafka     |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.12      | backups   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.13      | secrets   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.14      | network   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.15      | cloud     |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.16      | domains   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.17      | projects  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.18      | devices   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.19      | releases  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.20      | sessions  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.21      | archiver  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.22      | toolbox   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.23      | settings  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.24      | home      |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+| 5.25      | license   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO   |
+
+### Phase 6
+
+| Task                        | Status | Evidence |
+| --------------------------- | ------ | -------- |
+| 6.1 a11y (axe, both themes) | TODO   |          |
+| 6.2 Visual regression       | TODO   |          |
+| 6.3 Theme contract          | TODO   |          |
+| 6.4 Resilience              | TODO   |          |
+| 6.5 Performance budget      | TODO   |          |
+| 6.6 Known-bug tests         | TODO   |          |
+
+### Phase 7
+
+| Task                                        | Status | Evidence |
+| ------------------------------------------- | ------ | -------- |
+| 7.1 CI e2e job (sharded, cached, artifacts) | TODO   |          |
+| 7.2 PR vs nightly tiers                     | TODO   |          |
+| 7.3 lefthook pre-push smoke                 | TODO   |          |
+| 7.4 Flake policy documented                 | TODO   |          |
+
+### Phase 8
+
+| Task                                                  | Status | Evidence |
+| ----------------------------------------------------- | ------ | -------- |
+| 8.1 Parser fixtures for every parser                  | TODO   |          |
+| 8.2 Remote testbed + docker-lab one-command + nightly | TODO   |          |
+| 8.3 cargo test writes only to temp dirs               | TODO   |          |
+| 8.4 Goldens for every mocked DTO                      | TODO   |          |
+
+### Phase 9
+
+| Task                         | Status | Evidence |
+| ---------------------------- | ------ | -------- |
+| 9.1 scripts/e2e/app-smoke.sh | TODO   |          |
+| 9.2 RELEASE-CHECKLIST.md     | TODO   |          |
+| 9.3 Linked from release.yml  | TODO   |          |
+
+### Phase 10
+
+| Task                           | Status | Evidence |
+| ------------------------------ | ------ | -------- |
+| 10.1 repeat-each=10 flake hunt | TODO   |          |
+| 10.2 Coverage matrix           | TODO   |          |
+| 10.3 README complete           | TODO   |          |
+| 10.4 CLAUDE.md updated         | TODO   |          |
+| 10.5 Final report + PR         | TODO   |          |

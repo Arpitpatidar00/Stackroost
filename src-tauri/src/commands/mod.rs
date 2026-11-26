@@ -8,6 +8,7 @@ pub mod context;
 pub mod diag;
 pub mod doctor;
 pub mod domains;
+pub mod license;
 pub mod maclean;
 pub mod network;
 pub mod packages;

@@ -1,7 +1,15 @@
 import { setActiveTab } from '@/shared/state/uiSlice';
 import { openTerminal, setDrawerOpen } from '@/shared/state/terminalsSlice';
-import { setTheme } from '@/shared/state/settingsSlice';
-import type { ActionItem } from './types';
+import { setTheme, type ThemeMode } from '@/shared/state/settingsSlice';
+import { resolveTheme, transitionTheme } from '@/shared/lib/themeTransition';
+import type { ActionContext, ActionItem } from './types';
+
+/** Palette theme commands flood out from the middle, where the palette was. */
+const themeFromPalette = (dispatch: ActionContext['dispatch'], mode: ThemeMode) =>
+  transitionTheme(resolveTheme(mode), () => dispatch(setTheme(mode)), {
+    x: window.innerWidth / 2,
+    y: window.innerHeight / 2,
+  });
 
 export const STATIC_ACTIONS: ActionItem[] = [
   // --- Navigation ---
@@ -301,7 +309,7 @@ export const STATIC_ACTIONS: ActionItem[] = [
     keywords: ['theme', 'appearance', 'auto', 'mode'],
     group: 'settings',
     run: ({ dispatch }) => {
-      dispatch(setTheme('system'));
+      themeFromPalette(dispatch, 'system');
     },
   },
   {
@@ -311,7 +319,7 @@ export const STATIC_ACTIONS: ActionItem[] = [
     keywords: ['theme', 'appearance', 'light', 'white'],
     group: 'settings',
     run: ({ dispatch }) => {
-      dispatch(setTheme('light'));
+      themeFromPalette(dispatch, 'light');
     },
   },
   {
@@ -321,7 +329,7 @@ export const STATIC_ACTIONS: ActionItem[] = [
     keywords: ['theme', 'appearance', 'dark', 'black'],
     group: 'settings',
     run: ({ dispatch }) => {
-      dispatch(setTheme('dark'));
+      themeFromPalette(dispatch, 'dark');
     },
   },
 ];

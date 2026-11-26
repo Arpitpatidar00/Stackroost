@@ -53,6 +53,14 @@ pub fn declared_destinations() -> Vec<NetDestination> {
             user_configured: false,
         },
         NetDestination {
+            id: "license_api".into(),
+            host_pattern: "api.stackroost.dev".into(),
+            purpose: "Activate and refresh your subscription license (key, hashed Mac id, Mac name, app version)".into(),
+            module: "license".into(),
+            outbound: true,
+            user_configured: false,
+        },
+        NetDestination {
             id: "domains_rdap".into(),
             host_pattern: "rdap.org".into(),
             purpose: "Query domain registration and expiration via ICANN RDAP".into(),
@@ -204,6 +212,7 @@ mod tests {
     fn test_is_destination_allowed() {
         assert!(is_destination_allowed("api.github.com"));
         assert!(is_destination_allowed("rdap.org"));
+        assert!(is_destination_allowed("api.stackroost.dev"));
         assert!(is_destination_allowed("1.1.1.1"));
         assert!(is_destination_allowed("ce.us-east-1.amazonaws.com"));
         assert!(is_destination_allowed("127.0.0.1:11434"));

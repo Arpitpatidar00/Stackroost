@@ -77,6 +77,16 @@ export function availableModules(
   return enabled.filter((id) => isModuleAvailable(id, deps));
 }
 
+/** What the subscription lets the user keep on. Unknown (still loading) shows
+ * nothing, so locked modules never fire a call the Rust gate would reject. */
+export function licensedModules(
+  chosen: ModuleId[],
+  license: { enforced: boolean; modules: string[] } | undefined,
+): ModuleId[] {
+  if (!license) return [];
+  return license.enforced ? chosen.filter((id) => license.modules.includes(id)) : chosen;
+}
+
 /** Normalize the module list read off disk. `settings.json` is user-editable, so
  * this is a trust boundary — and the one place in the app that fails OPEN:
  * failing closed here would render a window with no tabs, which no user could

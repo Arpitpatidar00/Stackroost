@@ -1,12 +1,10 @@
+import { useRef } from 'react';
 import { useAppDispatch, useAppSelector } from '@/shared/state/hooks';
-import {
-  setTheme,
-  setLayout,
-  setEnabledModules,
-  setGlobalHotkey,
-} from '@/shared/state/settingsSlice';
+import { useThemeTransition } from '@/shared/layout/ThemeToggle';
+import type { Origin } from '@/shared/lib/themeTransition';
+import { setLayout, setEnabledModules, setGlobalHotkey } from '@/shared/state/settingsSlice';
 import { Button } from '@/shared/ui/Button';
-import { useEnabledModules } from '@/shared/modules';
+import { useChosenModules, useEnabledModules } from '@/shared/modules';
 import { SegmentedControl } from '@/shared/ui/SegmentedControl';
 import { Panel } from '@/shared/ui/Panel';
 import { FeaturePicker } from '@/features/settings/components/FeaturePicker';
@@ -17,6 +15,7 @@ import { ServersSettingsCard } from '@/features/settings/components/ServersSetti
 import { MacCleanSettingsCard } from '@/features/settings/components/MacCleanSettingsCard';
 import { BlueprintCard } from '@/features/settings/components/BlueprintCard';
 import { AppUpdateCard } from '@/features/settings/components/AppUpdateCard';
+import { LicenseCard } from '@/features/license/components/LicenseCard';
 import { PrivacyCard } from '@/features/settings/components/PrivacyCard';
 import { DiagnosticsCard } from '@/features/settings/components/DiagnosticsCard';
 
@@ -24,10 +23,15 @@ import { THEME_OPTIONS, LAYOUT_OPTIONS } from './SettingsPage.config';
 
 export const SettingsPage = () => {
   const dispatch = useAppDispatch();
+  const { changeTheme } = useThemeTransition();
+  // The new theme floods out from where the option was clicked.
+  const themePointer = useRef<Origin | undefined>(undefined);
   const theme = useAppSelector((s) => s.settings.theme);
   const layout = useAppSelector((s) => s.settings.layout);
   const globalHotkey = useAppSelector((s) => s.settings.globalHotkey);
   const enabledModules = useEnabledModules();
+  // The picker edits the saved choice, so a locked module isn't lost by a toggle.
+  const chosenModules = useChosenModules();
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto pr-1">
@@ -36,6 +40,8 @@ export const SettingsPage = () => {
       </div>
 
       <div className="grid grid-cols-1 items-start gap-5 pb-8 xl:grid-cols-2">
+        <LicenseCard className="xl:col-span-2" />
+
         {/* Features selection */}
         <Panel
           title="Features"
@@ -44,7 +50,7 @@ export const SettingsPage = () => {
         >
           <div className="mt-2">
             <FeaturePicker
-              value={enabledModules}
+              value={chosenModules}
               onChange={(next) => dispatch(setEnabledModules(next))}
             />
           </div>
@@ -60,12 +66,20 @@ export const SettingsPage = () => {
                   Match system, or force Frost/Smoked.
                 </p>
               </div>
-              <div className="flex shrink-0 items-center justify-start sm:justify-end">
+              <div
+                className="flex shrink-0 items-center justify-start sm:justify-end"
+                onPointerDownCapture={(e) => {
+                  themePointer.current = { x: e.clientX, y: e.clientY };
+                }}
+              >
                 <SegmentedControl
                   ariaLabel="Theme"
                   value={theme}
                   options={THEME_OPTIONS}
-                  onChange={(v) => dispatch(setTheme(v))}
+                  onChange={(v) => {
+                    changeTheme(v, themePointer.current);
+                    themePointer.current = undefined;
+                  }}
                   equalWidth
                   className="w-full sm:w-[280px]"
                 />

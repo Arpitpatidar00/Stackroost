@@ -1,8 +1,10 @@
+import { useLicense } from '@/shared/license';
 import { useAppSelector } from '@/shared/state/hooks';
 import {
   DEFAULT_MODULES,
   availableModules,
   isModuleAvailable,
+  licensedModules,
   visibleNav,
   visibleHubs,
   visibleTabs,
@@ -14,8 +16,13 @@ import type { Tab } from '@/shared/state/uiSlice';
 
 /** The user's choice, before machine availability. `null` (never chosen) reads as
  * everything on, so the app is fully usable while the first-run picker decides. */
-export function useEnabledModules(): ModuleId[] {
+export function useChosenModules(): ModuleId[] {
   return useAppSelector((s) => s.settings.enabledModules) ?? DEFAULT_MODULES;
+}
+
+/** The choice, limited to what the subscription includes. */
+export function useEnabledModules(): ModuleId[] {
+  return licensedModules(useChosenModules(), useLicense().data);
 }
 
 export function useModuleEnabled(id: ModuleId): boolean {

@@ -80,6 +80,9 @@ pub fn run() {
                 app.path().app_data_dir()?.join("projects.json"),
             ));
             app.manage(crate::services::chaos::ChaosManager::default());
+            app.manage(crate::services::license::LicenseState::load(
+                app.path().app_data_dir()?,
+            ));
             tray::build_tray(app.handle())?;
             // Consent lives with the other stores (A-06); set before anything reads it.
             if let Ok(dir) = app.path().app_data_dir() {
@@ -122,6 +125,11 @@ pub fn run() {
             commands::system::system_disk_free,
             commands::system::system_detect_tools,
             commands::system::system_set_global_hotkey,
+            commands::license::license_status,
+            commands::license::license_activate,
+            commands::license::license_refresh,
+            commands::license::license_deactivate,
+            commands::license::license_open_website,
             commands::diag::app_about,
             commands::diag::diag_log_error,
             commands::diag::diag_list_errors,
@@ -388,6 +396,15 @@ where
         let cmd = invoke.message.command();
         if let Some(module) = core::capabilities::command_module(cmd) {
             let app = invoke.message.webview().app_handle().clone();
+            let license = app.state::<services::license::LicenseState>();
+            let feature = core::capabilities::command_feature(cmd);
+            if !license.allows_module(module) || feature.is_some_and(|f| !license.allows_feature(f))
+            {
+                invoke.resolver.reject(AppError::Forbidden(
+                    "This isn't included in your plan. Upgrade in Settings → License.".into(),
+                ));
+                return true;
+            }
             if !settings::module_enabled(settings::read(&app).as_ref(), module) {
                 invoke.resolver.reject(AppError::Forbidden(format!(
                     "The {module} module is turned off. Enable it in Settings to use it."
