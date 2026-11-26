@@ -15,6 +15,10 @@ export class ServicesPage {
     return this.page.getByRole('region', { name: new RegExp(name, 'i') });
   }
 
+  searchBox(): Locator {
+    return this.page.getByRole('searchbox', { name: /Search/i });
+  }
+
   async stop(name: string): Promise<void> {
     await this.card(name)
       .getByRole('button', { name: /^Stop$/i })
@@ -25,5 +29,13 @@ export class ServicesPage {
     await this.card(name)
       .getByRole('button', { name: /^Start$/i })
       .click();
+  }
+
+  async filterBy(status: 'All' | 'Running' | 'Stopped'): Promise<void> {
+    await this.page.getByRole('button', { name: status, exact: true }).click();
+  }
+
+  async stopAll(): Promise<void> {
+    await this.page.getByRole('button', { name: /Stop all/i }).click();
   }
 }

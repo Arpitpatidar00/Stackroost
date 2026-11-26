@@ -8,7 +8,11 @@ export class ToastComponent {
   }
 
   any(): Locator {
-    return this.page.getByRole('status').or(this.page.getByRole('alert'));
+    return this.page
+      .getByRole('region', { name: /Notifications/i })
+      .getByRole('listitem')
+      .or(this.page.getByRole('status'))
+      .or(this.page.getByRole('alert'));
   }
 
   withText(text: string | RegExp): Locator {

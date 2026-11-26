@@ -74,33 +74,33 @@ _(written in Phase 10)_
 
 ### Phase 5 — per tab (rows a–m from PLAN §3 Phase 5)
 
-| Sub-phase | Tab       | a   | b   | c   | d   | e   | f   | g   | h   | i   | j   | k   | l   | m   | Status      |
-| --------- | --------- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ----------- |
-| 5.01      | services  |     |     |     |     |     |     |     |     |     |     |     |     |     | IN_PROGRESS |
-| 5.02      | ports     |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.03      | packages  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.04      | storage   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.05      | memory    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.06      | energy    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.07      | doctor    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.08      | servers   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.09      | docker    |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.10      | databases |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.11      | kafka     |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.12      | backups   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.13      | secrets   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.14      | network   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.15      | cloud     |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.16      | domains   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.17      | projects  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.18      | devices   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.19      | releases  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.20      | sessions  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.21      | archiver  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.22      | toolbox   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.23      | settings  |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.24      | home      |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
-| 5.25      | license   |     |     |     |     |     |     |     |     |     |     |     |     |     | TODO        |
+| Sub-phase | Tab       | a   | b   | c   | d   | e   | f   | g   | h   | i                | j             | k                | l   | m   | Status |
+| --------- | --------- | --- | --- | --- | --- | --- | --- | --- | --- | ---------------- | ------------- | ---------------- | --- | --- | ------ |
+| 5.01      | services  | ✓   | ✓   | ✓   | ✓   | ✓   | ✓   | ✓   | ✓   | n/a (small list) | n/a (polling) | n/a (no consent) | ✓   | ✓   | DONE   |
+| 5.02      | ports     |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.03      | packages  |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.04      | storage   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.05      | memory    |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.06      | energy    |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.07      | doctor    |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.08      | servers   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.09      | docker    |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.10      | databases |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.11      | kafka     |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.12      | backups   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.13      | secrets   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.14      | network   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.15      | cloud     |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.16      | domains   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.17      | projects  |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.18      | devices   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.19      | releases  |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.20      | sessions  |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.21      | archiver  |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.22      | toolbox   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.23      | settings  |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.24      | home      |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
+| 5.25      | license   |     |     |     |     |     |     |     |     |                  |               |                  |     |     | TODO   |
 
 ### Phase 6
 
