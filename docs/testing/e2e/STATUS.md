@@ -27,11 +27,11 @@ _(written in Phase 10)_
 
 ### Phase 0
 
-| Task                                                 | Status      | Evidence |
-| ---------------------------------------------------- | ----------- | -------- |
-| 0.1 Baseline gates recorded                          | IN_PROGRESS |          |
-| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | TODO        |          |
-| 0.3 Browser-mode failures recorded                   | TODO        |          |
+| Task                                                 | Status      | Evidence                                                                                                                      |
+| ---------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 0.1 Baseline gates recorded                          | DONE        | npm ci ok; lint/typecheck ok; vitest 77/77 (349); build 246.93kB; cargo fmt/clippy ok; cargo test 451 ok / 2 fail (BLOCKER-1) |
+| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | IN_PROGRESS |                                                                                                                               |
+| 0.3 Browser-mode failures recorded                   | TODO        |                                                                                                                               |
 
 ### Phase 1
 
