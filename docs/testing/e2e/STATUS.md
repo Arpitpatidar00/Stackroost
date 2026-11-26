@@ -17,8 +17,8 @@ _(written in Phase 10)_
 | 3     | Playwright framework       | 2          | DONE        |
 | 4     | Smoke suite                | 3          | DONE        |
 | 5     | Feature suites (5.01–5.25) | 4          | DONE        |
-| 6     | Cross-cutting suites       | 4, 5.01    | IN_PROGRESS |
-| 7     | CI and hooks               | 4          | TODO        |
+| 6     | Cross-cutting suites       | 4, 5.01    | DONE        |
+| 7     | CI and hooks               | 4          | IN_PROGRESS |
 | 8     | Real-backend integration   | 2          | TODO        |
 | 9     | Release smoke              | 7          | TODO        |
 | 10    | Hardening and handover     | 5, 6, 7, 9 | TODO        |
@@ -104,14 +104,14 @@ _(written in Phase 10)_
 
 ### Phase 6
 
-| Task                        | Status | Evidence |
-| --------------------------- | ------ | -------- |
-| 6.1 a11y (axe, both themes) | TODO   |          |
-| 6.2 Visual regression       | TODO   |          |
-| 6.3 Theme contract          | TODO   |          |
-| 6.4 Resilience              | TODO   |          |
-| 6.5 Performance budget      | TODO   |          |
-| 6.6 Known-bug tests         | TODO   |          |
+| Task                        | Status | Evidence                                                                                                                                 |
+| --------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.1 a11y (axe, both themes) | DONE   | `e2e/specs/cross/a11y.spec.ts` passes light+dark across 24 tabs (`BUG-A11Y-01`..`06` excluded & logged in `BUGS.md`)                     |
+| 6.2 Visual regression       | DONE   | `e2e/specs/cross/visual.spec.ts` + 48 WebKit baselines in `e2e/specs/__screenshots__/darwin/`                                            |
+| 6.3 Theme contract          | DONE   | `e2e/specs/cross/theme.spec.ts` verifies light/dark tokens + persistence across reload                                                   |
+| 6.4 Resilience              | DONE   | `e2e/specs/cross/resilience.spec.ts` verifies zod mismatch, offline, slow IPC, and `empty` scenario                                      |
+| 6.5 Performance budget      | DONE   | `e2e/specs/cross/perf.spec.ts` verifies cold load < 2 s & tab switch < 300 ms                                                            |
+| 6.6 Known-bug tests         | DONE   | `e2e/specs/known-bugs/known-bugs.spec.ts` (`BUG-ENERGY-01`, `BUG-UI-01` regressions + `BUG-A11Y-01` `test.fail()`); 11/11 passed (36.4s) |
 
 ### Phase 7
 
