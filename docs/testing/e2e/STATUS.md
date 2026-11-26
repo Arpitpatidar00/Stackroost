@@ -18,8 +18,8 @@ _(written in Phase 10)_
 | 4     | Smoke suite                | 3          | DONE        |
 | 5     | Feature suites (5.01–5.25) | 4          | DONE        |
 | 6     | Cross-cutting suites       | 4, 5.01    | DONE        |
-| 7     | CI and hooks               | 4          | IN_PROGRESS |
-| 8     | Real-backend integration   | 2          | TODO        |
+| 7     | CI and hooks               | 4          | DONE        |
+| 8     | Real-backend integration   | 2          | IN_PROGRESS |
 | 9     | Release smoke              | 7          | TODO        |
 | 10    | Hardening and handover     | 5, 6, 7, 9 | TODO        |
 
@@ -115,12 +115,12 @@ _(written in Phase 10)_
 
 ### Phase 7
 
-| Task                                        | Status | Evidence |
-| ------------------------------------------- | ------ | -------- |
-| 7.1 CI e2e job (sharded, cached, artifacts) | TODO   |          |
-| 7.2 PR vs nightly tiers                     | TODO   |          |
-| 7.3 lefthook pre-push smoke                 | TODO   |          |
-| 7.4 Flake policy documented                 | TODO   |          |
+| Task                                        | Status | Evidence                                                                                                        |
+| ------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| 7.1 CI e2e job (sharded, cached, artifacts) | DONE   | `.github/workflows/ci.yml` adds 4-shard `e2e` job on `macos-latest` with WebKit cache + `e2e-report` blob merge |
+| 7.2 PR vs nightly tiers                     | DONE   | PR skips `@perf`/`@visual`; push & nightly `schedule` (`0 6 * * *`) run full suite with `--repeat-each=3`       |
+| 7.3 lefthook pre-push smoke                 | DONE   | `lefthook.yml` `pre-push` runs `npm run test:e2e:smoke`                                                         |
+| 7.4 Flake policy documented                 | DONE   | Documented in `e2e/README.md` (`BUG-FLAKE-<n>`, 14-day max quarantine, >1% nightly flake rate gate)             |
 
 ### Phase 8
 
