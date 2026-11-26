@@ -9,29 +9,29 @@ _(written in Phase 10)_
 
 ## Phases
 
-| Phase | Name                       | Depends on | Status |
-| ----- | -------------------------- | ---------- | ------ |
-| 0     | Recon and baseline         | —          | TODO   |
-| 1     | Browser harness readiness  | 0          | TODO   |
-| 2     | Mock backend v2            | 1          | TODO   |
-| 3     | Playwright framework       | 2          | TODO   |
-| 4     | Smoke suite                | 3          | TODO   |
-| 5     | Feature suites (5.01–5.25) | 4          | TODO   |
-| 6     | Cross-cutting suites       | 4, 5.01    | TODO   |
-| 7     | CI and hooks               | 4          | TODO   |
-| 8     | Real-backend integration   | 2          | TODO   |
-| 9     | Release smoke              | 7          | TODO   |
-| 10    | Hardening and handover     | 5, 6, 7, 9 | TODO   |
+| Phase | Name                       | Depends on | Status      |
+| ----- | -------------------------- | ---------- | ----------- |
+| 0     | Recon and baseline         | —          | IN_PROGRESS |
+| 1     | Browser harness readiness  | 0          | TODO        |
+| 2     | Mock backend v2            | 1          | TODO        |
+| 3     | Playwright framework       | 2          | TODO        |
+| 4     | Smoke suite                | 3          | TODO        |
+| 5     | Feature suites (5.01–5.25) | 4          | TODO        |
+| 6     | Cross-cutting suites       | 4, 5.01    | TODO        |
+| 7     | CI and hooks               | 4          | TODO        |
+| 8     | Real-backend integration   | 2          | TODO        |
+| 9     | Release smoke              | 7          | TODO        |
+| 10    | Hardening and handover     | 5, 6, 7, 9 | TODO        |
 
 ## Tasks
 
 ### Phase 0
 
-| Task                                                 | Status | Evidence |
-| ---------------------------------------------------- | ------ | -------- |
-| 0.1 Baseline gates recorded                          | TODO   |          |
-| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | TODO   |          |
-| 0.3 Browser-mode failures recorded                   | TODO   |          |
+| Task                                                 | Status      | Evidence |
+| ---------------------------------------------------- | ----------- | -------- |
+| 0.1 Baseline gates recorded                          | IN_PROGRESS |          |
+| 0.2 INVENTORY.md (tabs, CMD, Tauri APIs, known bugs) | TODO        |          |
+| 0.3 Browser-mode failures recorded                   | TODO        |          |
 
 ### Phase 1
 
