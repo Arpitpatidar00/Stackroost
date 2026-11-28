@@ -45,16 +45,25 @@ test.describe('Docker › feature suite', () => {
     mock,
     consoleGuard,
   }) => {
-    consoleGuard.allow(/Simulated error/i);
-    await mock.initScenario('errors');
+    consoleGuard.allow(/docker_list_containers unavailable/);
+    // Fail only this page's query (twice: React Query retries once), so the
+    // toast can't come from some other failing query. Start on the offline
+    // Toolbox: Home also polls several of these queries.
+    await mock.initScenario('default');
     const app = new AppShell(page);
     await app.expectLoaded();
+    await app.goto('toolbox');
+    await mock.failNext(
+      CMD.DOCKER_LIST_CONTAINERS,
+      { kind: 'io', message: 'docker_list_containers unavailable' },
+      2,
+    );
     await app.goto('docker');
 
     await expect(
       app
         .toast()
-        .withText(/Simulated error/i)
+        .withText(/docker_list_containers unavailable/)
         .first(),
     ).toBeVisible();
   });

@@ -21,4 +21,13 @@ export class PackagesPage {
   row(name: string): Locator {
     return this.page.getByRole('row').filter({ hasText: name }).first();
   }
+
+  upgradeButton(name: string): Locator {
+    return this.row(name).getByRole('button', { name: 'Upgrade', exact: true });
+  }
+
+  async pin(name: string): Promise<void> {
+    await this.row(name).getByRole('button', { name: 'Package actions' }).click();
+    await this.page.getByRole('menuitem', { name: 'Pin formula' }).click();
+  }
 }

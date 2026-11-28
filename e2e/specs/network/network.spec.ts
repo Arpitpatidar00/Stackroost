@@ -19,11 +19,14 @@ test.describe('Network › feature suite', () => {
     await app.goto('network');
     await network.expectLoaded();
 
-    const flushBtn = page.getByRole('button', { name: /Flush DNS/i });
-    if (await flushBtn.isVisible().catch(() => false)) {
-      await flushBtn.click();
-      expect(await mock.calls(CMD.NETWORK_FLUSH_DNS)).toHaveLength(1);
-    }
+    await mock.delay(CMD.NETWORK_FLUSH_DNS, 800);
+    await page.getByRole('button', { name: 'Flush DNS Cache' }).click();
+
+    await expect(page.getByRole('button', { name: 'Flushing...' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Flush DNS Cache' })).toBeEnabled();
+    expect(await mock.calls(CMD.NETWORK_FLUSH_DNS)).toEqual([
+      expect.objectContaining({ args: {} }),
+    ]);
   });
 
   test('surfaces query error toast when network_get_interfaces fails', async ({
@@ -31,16 +34,25 @@ test.describe('Network › feature suite', () => {
     mock,
     consoleGuard,
   }) => {
-    consoleGuard.allow(/Simulated error/i);
-    await mock.initScenario('errors');
+    consoleGuard.allow(/network_get_interfaces unavailable/);
+    // Fail only this page's query (twice: React Query retries once), so the
+    // toast can't come from some other failing query. Start on the offline
+    // Toolbox: Home also polls several of these queries.
+    await mock.initScenario('default');
     const app = new AppShell(page);
     await app.expectLoaded();
+    await app.goto('toolbox');
+    await mock.failNext(
+      CMD.NETWORK_GET_INTERFACES,
+      { kind: 'io', message: 'network_get_interfaces unavailable' },
+      2,
+    );
     await app.goto('network');
 
     await expect(
       app
         .toast()
-        .withText(/Simulated error/i)
+        .withText(/network_get_interfaces unavailable/)
         .first(),
     ).toBeVisible();
   });

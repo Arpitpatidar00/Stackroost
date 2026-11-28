@@ -38,16 +38,25 @@ test.describe('Cloud › feature suite', () => {
     mock,
     consoleGuard,
   }) => {
-    consoleGuard.allow(/Simulated error/i);
-    await mock.initScenario('errors');
+    consoleGuard.allow(/aws_list_profiles unavailable/);
+    // Fail only this page's query (twice: React Query retries once), so the
+    // toast can't come from some other failing query. Start on the offline
+    // Toolbox: Home also polls several of these queries.
+    await mock.initScenario('default');
     const app = new AppShell(page);
     await app.expectLoaded();
+    await app.goto('toolbox');
+    await mock.failNext(
+      CMD.AWS_LIST_PROFILES,
+      { kind: 'io', message: 'aws_list_profiles unavailable' },
+      2,
+    );
     await app.goto('cloud');
 
     await expect(
       app
         .toast()
-        .withText(/Simulated error/i)
+        .withText(/aws_list_profiles unavailable/)
         .first(),
     ).toBeVisible();
   });

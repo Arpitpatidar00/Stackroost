@@ -36,22 +36,18 @@ test.describe('Servers › feature suite', () => {
     });
   });
 
-  test('surfaces query error toast when remote_state fails', async ({
-    page,
-    mock,
-    consoleGuard,
-  }) => {
-    consoleGuard.allow(/Simulated error/i);
+  test('shows an inline error when remote_state fails', async ({ page, mock, consoleGuard }) => {
+    consoleGuard.allow(/Simulated error/);
+    // RemotePage renders ErrorPanel for remote_state; Home warms the same cache, so it must fail from boot.
+    // The 'errors' scenario fails every query, so no page has cached data and
+    // the inline panel must name this page's own command.
     await mock.initScenario('errors');
     const app = new AppShell(page);
     await app.expectLoaded();
     await app.goto('servers');
 
     await expect(
-      app
-        .toast()
-        .withText(/Simulated error/i)
-        .first(),
-    ).toBeVisible();
+      page.getByRole('main').getByText('Simulated error for remote_state', { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
   });
 });

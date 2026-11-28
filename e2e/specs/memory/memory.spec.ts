@@ -24,22 +24,22 @@ test.describe('Memory › feature suite', () => {
     await expect(page.getByText(/Google Chrome/i).first()).toBeVisible({ timeout: 10_000 });
   });
 
-  test('surfaces query error toast when maclean_memory fails', async ({
+  test('shows an inline error, not a toast, when maclean_memory fails', async ({
     page,
     mock,
     consoleGuard,
   }) => {
-    consoleGuard.allow(/Simulated error/i);
+    consoleGuard.allow(/Simulated error/);
+    // useMemory is a silent poll: errors render inline, never as toasts, and only while no data is cached (Home shares the cache).
+    // The 'errors' scenario fails every query, so no page has cached data and
+    // the inline panel must name this page's own command.
     await mock.initScenario('errors');
     const app = new AppShell(page);
     await app.expectLoaded();
     await app.goto('memory');
 
     await expect(
-      app
-        .toast()
-        .withText(/Simulated error/i)
-        .first(),
-    ).toBeVisible();
+      page.getByRole('main').getByText('Simulated error for maclean_memory', { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
   });
 });

@@ -1,101 +1,111 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/test';
-import { TABS } from '@/shared/state/uiSlice';
+import { TABS, type Tab } from '@/shared/state/uiSlice';
 
+/**
+ * A known, logged violation. It is allowed only for this exact axe rule on
+ * nodes whose target matches — every other rule on those nodes, and every
+ * other node, is still checked. An entry that matches nothing fails the test
+ * too, so a fixed bug forces its allowance (and its BUGS.md row) to be removed.
+ */
+interface KnownViolation {
+  bug: string;
+  rule: string;
+  target: RegExp;
+  theme?: 'light' | 'dark';
+}
+
+const KNOWN: Partial<Record<Tab, KnownViolation[]>> = {
+  home: [
+    { bug: 'BUG-A11Y-02', rule: 'scrollable-region-focusable', target: /^\.overflow-y-auto$/ },
+  ],
+  services: [
+    { bug: 'BUG-A11Y-03', rule: 'color-contrast', target: /^\.text-white\\\/70$/, theme: 'dark' },
+  ],
+  domains: [{ bug: 'BUG-A11Y-04', rule: 'select-name', target: /select$/ }],
+  backups: [
+    { bug: 'BUG-A11Y-05', rule: 'button-name', target: /hover\\:bg-accent\.px-3\\\.5$/ },
+    {
+      bug: 'BUG-A11Y-05',
+      rule: 'select-name',
+      target: /^\.sr-field:nth-child\([12]\) > \.relative > select$/,
+    },
+  ],
+  releases: [
+    {
+      bug: 'BUG-A11Y-07',
+      rule: 'button-name',
+      target: /^\.hover\\:bg-muted\\\/20:nth-child\(\d\) > \.text-right > /,
+    },
+  ],
+  devices: [
+    {
+      bug: 'BUG-A11Y-11',
+      rule: 'button-name',
+      target: /^\.hover\\:text-accent-foreground\.px-3\\\.5\.h-8$/,
+    },
+  ],
+  toolbox: [
+    { bug: 'BUG-A11Y-01', rule: 'button-name', target: /^\.gap-2 > \.text-secondary-foreground/ },
+  ],
+};
+
+/** Tabs whose content only exists after a user action. */
+const PREPARE: Partial<Record<Tab, (page: Page) => Promise<void>>> = {
+  // Nothing is looked up until a domain is submitted (no traffic on page open).
+  domains: async (page) => {
+    await page.getByPlaceholder(/^Domain name/).fill('example.com');
+    await page.getByRole('button', { name: 'Inspect Domain' }).click();
+    await expect(page.getByRole('button', { name: 'Inspect Domain' })).toBeEnabled();
+  },
+};
+
+// One test per tab and theme: parallel, each with its own budget, and a failure
+// names the page instead of timing out a single 24-tab scan on a busy machine.
 test.describe('Accessibility @a11y', () => {
-  test.describe.configure({ mode: 'serial' });
   for (const theme of ['light', 'dark'] as const) {
-    test(`zero serious/critical WCAG 2.0 A/AA violations across all 24 tabs (${theme}) @a11y`, async ({
-      page,
-      mock,
-      app,
-      axe,
-    }) => {
-      test.setTimeout(120_000);
-      await mock.reset('default');
-
-      if (theme === 'dark') {
+    for (const tab of TABS) {
+      test(`${tab} has no unlogged serious/critical WCAG 2.0 A/AA violations (${theme}) @a11y`, async ({
+        page,
+        mock,
+        app,
+        axe,
+      }) => {
+        await mock.reset('default');
         const html = page.locator('html');
-        if ((await html.getAttribute('data-theme')) !== 'dark') {
+        await expect(html).toHaveAttribute('data-theme', 'light'); // config: colorScheme light
+        if (theme === 'dark') {
           await app.toggleTheme();
           await expect(html).toHaveAttribute('data-theme', 'dark');
         }
-      }
-
-      const violationsByTab: Record<string, unknown[]> = {};
-      for (const tab of TABS) {
         await app.goto(tab);
-        await expect(page.getByRole('main').first()).toBeVisible();
-        await expect(page.getByRole('heading').first()).toBeVisible();
-        await page.evaluate(() =>
-          document.fonts.ready.then(
-            () =>
-              new Promise<void>((resolve) =>
-                requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-              ),
-          ),
-        );
-        const builder = axe();
-        if (tab === 'toolbox') {
-          // BUG-A11Y-01: icon-only button without aria-label in ToolboxPage (intermittent / subview)
-          builder.exclude('.gap-2 > .text-secondary-foreground.hover\\:bg-glass-strong.glass');
-        }
-        if (tab === 'home') {
-          // BUG-A11Y-02: scrollable-region-focusable on .overflow-y-auto
-          builder.exclude('.overflow-y-auto');
-        }
-        if (theme === 'dark' && tab === 'services') {
-          // BUG-A11Y-03: color-contrast on .text-white/70
-          builder.exclude('.text-white\\/70');
-        }
-        if (tab === 'domains') {
-          // BUG-A11Y-04: select-name on <select> in DomainsPage
-          builder.exclude('select');
-        }
-        if (tab === 'backups') {
-          // BUG-A11Y-05: icon-only action buttons and unlabeled <select>s in BackupsPage
-          builder.exclude('select');
-          builder.exclude('.hover\\:text-accent-foreground.hover\\:bg-accent.px-3\\.5');
-          builder.exclude('.hover\\:text-destructive');
-        }
-        if (tab === 'packages') {
-          // BUG-A11Y-06: icon-only button and low-contrast tab label in PackagesPage
-          builder.exclude('.py-2\\.5.enabled\\:hover\\:text-fg.disabled\\:cursor-default');
-          builder.exclude('.text-center.focus-visible\\:ring-offset-1.focus\\:outline-none');
-        }
-        if (tab === 'releases') {
-          // BUG-A11Y-07: icon-only action button in ReleasesPage table row
-          builder.exclude('.hover\\:bg-muted\\/20 .text-right button');
-        }
-        if (tab === 'projects') {
-          // BUG-A11Y-08: aria-prohibited-attr on .py-4 in ProjectsPage
-          builder.exclude('.py-4');
-        }
-        if (tab === 'doctor') {
-          // BUG-A11Y-09: color-contrast on .text-ember-foreground in DoctorPage
-          builder.exclude('.text-ember-foreground');
-        }
-        if (tab === 'ports') {
-          // BUG-A11Y-10: icon-only sortable header buttons in PortsPage
-          builder.exclude('.py-2\\.5.enabled\\:hover\\:text-fg');
-        }
-        if (tab === 'devices') {
-          // BUG-A11Y-11: icon-only action button in DevicesPage
-          builder.exclude('.hover\\:text-accent-foreground.px-3\\.5.h-8');
-        }
-        const results = await builder.analyze();
-        const severe = results.violations.filter(
-          (v) => v.impact === 'serious' || v.impact === 'critical',
-        );
-        if (severe.length > 0) {
-          violationsByTab[tab] = severe.map((v) => ({
-            id: v.id,
-            impact: v.impact,
-            nodes: v.nodes.map((n) => n.target),
-          }));
-        }
-      }
+        await PREPARE[tab]?.(page);
+        await app.waitForSettled();
 
-      expect(violationsByTab).toEqual({});
-    });
+        const known = (KNOWN[tab] ?? []).filter((k) => !k.theme || k.theme === theme);
+        const used = new Set<KnownViolation>();
+        const unexpected: { rule: string; targets: string[] }[] = [];
+        const results = await axe().analyze();
+        for (const v of results.violations) {
+          if (v.impact !== 'serious' && v.impact !== 'critical') continue;
+          const targets = v.nodes
+            .map((n) => n.target.join(' '))
+            .filter((t) => {
+              const hit = known.find((k) => k.rule === v.id && k.target.test(t));
+              if (hit) used.add(hit);
+              return !hit;
+            });
+          if (targets.length) unexpected.push({ rule: v.id, targets });
+        }
+        const stale = known
+          .filter((k) => !used.has(k))
+          .map((k) => `${k.bug} ${k.rule} ${k.target} no longer occurs`);
+
+        expect(unexpected, 'new violations — fix them or log a BUG and add a KNOWN entry').toEqual(
+          [],
+        );
+        expect(stale, 'fixed bugs — remove the KNOWN entry and close the BUGS.md row').toEqual([]);
+      });
+    }
   }
 });

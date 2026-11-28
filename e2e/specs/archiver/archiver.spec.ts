@@ -39,20 +39,26 @@ test.describe('Archiver › feature suite', () => {
   });
 
   test('surfaces query error toast when claude_projects fails', async ({
-    page,
     mock,
+    app,
     consoleGuard,
   }) => {
-    consoleGuard.allow(/Simulated error/i);
-    await mock.initScenario('errors');
-    const app = new AppShell(page);
-    await app.expectLoaded();
+    // The 'errors' scenario also fails claude_installed, which hides this
+    // module entirely — so fail just the page's own query.
+    consoleGuard.allow(/claude projects dir unreadable/);
+    await mock.reset('default');
+    await app.goto('home');
+    await mock.failNext(
+      CMD.CLAUDE_PROJECTS,
+      { kind: 'io', message: 'claude projects dir unreadable' },
+      2,
+    );
     await app.goto('archiver');
 
     await expect(
       app
         .toast()
-        .withText(/Simulated error/i)
+        .withText(/claude projects dir unreadable/)
         .first(),
     ).toBeVisible();
   });

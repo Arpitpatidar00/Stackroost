@@ -1,4 +1,5 @@
 import { test, expect } from '../../fixtures/test';
+import { AppShell } from '../../pages/AppShell';
 
 test.describe('Shell @smoke', () => {
   test('sidebar navigation remembers the last-visited tab per hub @smoke', async ({
@@ -59,14 +60,11 @@ test.describe('Shell @smoke', () => {
     page,
     mock,
   }) => {
-    await mock.reset('locked');
-    await page.goto('/');
+    // Settings are seeded with every module enabled (AppShell.expectLoaded), so
+    // anything missing below was removed by the license, not by onboarding.
+    await mock.initScenario('locked');
+    await new AppShell(page).expectLoaded();
     const nav = page.getByRole('navigation', { name: 'Main Navigation' });
-    const continueBtn = page.getByRole('button', { name: /^Continue$/i });
-    await expect(nav.or(continueBtn)).toBeVisible({ timeout: 15_000 });
-    if (await continueBtn.isVisible()) await continueBtn.click();
-
-    await expect(nav).toBeVisible();
     await expect(nav.getByRole('button', { name: 'Local', exact: true })).toBeVisible();
     await expect(nav.getByRole('button', { name: 'Cloud & Web', exact: true })).toHaveCount(0);
     await expect(nav.getByRole('button', { name: 'Servers', exact: true })).toHaveCount(0);

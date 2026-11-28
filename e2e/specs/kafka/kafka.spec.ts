@@ -43,16 +43,25 @@ test.describe('Kafka › feature suite', () => {
     mock,
     consoleGuard,
   }) => {
-    consoleGuard.allow(/Simulated error/i);
-    await mock.initScenario('errors');
+    consoleGuard.allow(/kafka_list_clusters unavailable/);
+    // Fail only this page's query (twice: React Query retries once), so the
+    // toast can't come from some other failing query. Start on the offline
+    // Toolbox: Home also polls several of these queries.
+    await mock.initScenario('default');
     const app = new AppShell(page);
     await app.expectLoaded();
+    await app.goto('toolbox');
+    await mock.failNext(
+      CMD.KAFKA_LIST_CLUSTERS,
+      { kind: 'io', message: 'kafka_list_clusters unavailable' },
+      2,
+    );
     await app.goto('kafka');
 
     await expect(
       app
         .toast()
-        .withText(/Simulated error/i)
+        .withText(/kafka_list_clusters unavailable/)
         .first(),
     ).toBeVisible();
   });

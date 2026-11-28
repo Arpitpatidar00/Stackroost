@@ -41,10 +41,12 @@ test.describe('Services › feature suite', () => {
     await expect(page.getByRole('region', { name: /redis/i })).toBeVisible({ timeout: 10_000 });
   });
 
-  test('surfaces query error and recovers on retry', async ({ mock, app, consoleGuard }) => {
-    consoleGuard.allow(/Simulated|io|Failed/i);
+  test('surfaces query error and recovers on retry', async ({ page, mock, app, consoleGuard }) => {
+    // Only the simulated failure may reach the console; anything else still fails the test.
+    consoleGuard.allow(/brew failed/i);
     await mock.reset('default');
     await app.goto('home');
+    // React Query retries once (app/queryClient.ts), so fail both attempts.
     await mock.failNext(CMD.LIST_SERVICES, { kind: 'io', message: 'brew failed' }, 2);
     await app.goto('services');
 
@@ -54,6 +56,9 @@ test.describe('Services › feature suite', () => {
         .withText(/brew failed/i)
         .first(),
     ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Refresh', exact: true }).first().click();
+    await expect(page.getByRole('region', { name: /PostgreSQL/i }).first()).toBeVisible();
   });
 
   test('rolls back UI and shows toast when start_service fails', async ({

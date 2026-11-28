@@ -30,6 +30,15 @@ const TAB_NAV: Record<Tab, { hub?: string; label: string }> = {
   toolbox: { hub: 'Tools', label: 'Dev Toolbox' },
 };
 
+/** Header h1 per tab; equals the nav label except where the header shortens it. */
+const TAB_HEADING: Record<Tab, string> = {
+  ...(Object.fromEntries(Object.entries(TAB_NAV).map(([tab, { label }]) => [tab, label])) as Record<
+    Tab,
+    string
+  >),
+  home: 'Home',
+};
+
 export class AppShell {
   readonly page: Page;
 
@@ -61,13 +70,53 @@ export class AppShell {
     const nav = this.page.getByRole('navigation', { name: 'Main Navigation' });
     if (!entry.hub) {
       await nav.getByRole('button', { name: entry.label, exact: true }).click();
+      await this.expectOn(tab);
       return;
     }
     await nav.getByRole('button', { name: entry.hub, exact: true }).click();
+    // HubTabs renders the strip only for hubs with 2+ visible tabs; every hub in
+    // TAB_NAV has that in all scenarios, so a missing strip is a real failure.
     const tablist = this.page.getByRole('tablist', { name: entry.hub });
-    if (await tablist.isVisible().catch(() => false)) {
-      await tablist.getByRole('tab', { name: entry.label, exact: true }).click();
-    }
+    await tablist.getByRole('tab', { name: entry.label, exact: true }).click();
+    await this.expectOn(tab);
+  }
+
+  /** The header's level-1 heading names the active tab — proof the new page rendered. */
+  async expectOn(tab: Tab): Promise<void> {
+    await expect(
+      this.page.getByRole('heading', { level: 1, name: TAB_HEADING[tab], exact: true }).first(),
+    ).toBeVisible();
+  }
+
+  /**
+   * Wait until the lazy page has replaced its Suspense spinner and the DOM has
+   * stopped changing (queries resolved, lists rendered). Whole-page checks such
+   * as axe scans and screenshots must run after this, or they inspect a
+   * half-rendered page and pass for the wrong reason.
+   */
+  async waitForSettled(quietMs = 300): Promise<void> {
+    await expect(this.page.getByRole('main').getByLabel('Loading', { exact: true })).toHaveCount(0);
+    await this.page.evaluate(
+      (quiet) =>
+        new Promise<void>((resolve, reject) => {
+          let timer = setTimeout(done, quiet);
+          const giveUp = setTimeout(() => {
+            observer.disconnect();
+            reject(new Error('DOM did not settle within 10s'));
+          }, 10_000);
+          const observer = new MutationObserver(() => {
+            clearTimeout(timer);
+            timer = setTimeout(done, quiet);
+          });
+          function done() {
+            observer.disconnect();
+            clearTimeout(giveUp);
+            resolve();
+          }
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+        }),
+      quietMs,
+    );
   }
 
   async openCommandPalette(): Promise<void> {

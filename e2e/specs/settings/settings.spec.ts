@@ -13,11 +13,10 @@ test.describe('Settings › feature suite', () => {
     await app.goto('settings');
     await settings.expectLoaded();
 
-    await expect(page.getByText(/Privacy/i).first()).toBeVisible();
-    const copyBtn = page.getByRole('button', { name: /Copy report|Copy diagnostics/i }).first();
-    if (await copyBtn.isVisible().catch(() => false)) {
-      await copyBtn.click();
-      expect(await mock.calls(CMD.DIAG_REPORT)).toHaveLength(1);
-    }
+    await expect(page.getByRole('region', { name: 'Privacy' })).toBeVisible();
+    const diagnostics = page.getByRole('region', { name: 'Diagnostics' });
+    await diagnostics.getByRole('button', { name: 'Copy diagnostics' }).click();
+
+    await expect.poll(() => mock.calls(CMD.DIAG_REPORT)).toHaveLength(1);
   });
 });
