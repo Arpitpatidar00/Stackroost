@@ -257,6 +257,8 @@ export const BackupsPage = () => {
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label={`Delete backup ${bk.sourceName}`}
+                      disabled={deleteBackupMutation.isPending}
                       onClick={() => deleteBackupMutation.mutate(bk.id)}
                       className="text-fg-muted hover:text-destructive"
                     >

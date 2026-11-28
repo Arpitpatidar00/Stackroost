@@ -203,9 +203,11 @@ impl Drop for MutationGuard {
     }
 }
 
+/// `cargo test` binaries — unit and integration alike — run from `target/*/deps/`;
+/// the app never does. Deliberately not env-driven: an environment variable must
+/// not be able to divert a real install's audit trail away from the user.
 fn is_test_process() -> bool {
     cfg!(test)
-        || std::env::var_os("RUST_TEST_THREADS").is_some()
         || std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().and_then(|d| d.file_name()).map(|n| n == "deps"))

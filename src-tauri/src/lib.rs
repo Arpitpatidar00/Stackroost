@@ -372,6 +372,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Stackroost")
         .run(|app, event| {
+            // macOS Dock click while the window is hidden to the tray: bring it
+            // back, as every Mac app does. Without this only the tray reopens it.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                crate::services::tray::show_main(app);
+                return;
+            }
             // On real quit: kill PTYs, close ssh masters, stop explicitly-unlinked
             // running services.
             if let tauri::RunEvent::ExitRequested { .. } = event {

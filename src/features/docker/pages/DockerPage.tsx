@@ -216,10 +216,11 @@ function DockerView() {
                               <button
                                 type="button"
                                 title="Stop container"
+                                disabled={containerAction.isPending}
                                 onClick={() =>
                                   containerAction.mutate({ name: c.name, action: 'stop' })
                                 }
-                                className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-warning"
+                                className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-warning disabled:pointer-events-none disabled:opacity-50"
                               >
                                 <Square className="h-3.5 w-3.5" />
                               </button>
@@ -227,10 +228,11 @@ function DockerView() {
                               <button
                                 type="button"
                                 title="Start container"
+                                disabled={containerAction.isPending}
                                 onClick={() =>
                                   containerAction.mutate({ name: c.name, action: 'start' })
                                 }
-                                className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-success"
+                                className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-success disabled:pointer-events-none disabled:opacity-50"
                               >
                                 <Play className="h-3.5 w-3.5" />
                               </button>
@@ -238,10 +240,11 @@ function DockerView() {
                             <button
                               type="button"
                               title="Restart container"
+                              disabled={containerAction.isPending}
                               onClick={() =>
                                 containerAction.mutate({ name: c.name, action: 'restart' })
                               }
-                              className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-fg"
+                              className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-fg disabled:pointer-events-none disabled:opacity-50"
                             >
                               <RotateCw className="h-3.5 w-3.5" />
                             </button>
@@ -249,10 +252,11 @@ function DockerView() {
                               <button
                                 type="button"
                                 title="Remove container"
+                                disabled={containerAction.isPending}
                                 onClick={() =>
                                   containerAction.mutate({ name: c.name, action: 'remove' })
                                 }
-                                className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-destructive"
+                                className="rounded p-1 text-fg-muted transition-colors hover:bg-muted hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -288,6 +292,7 @@ function DockerView() {
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
+                          disabled={composeAction.isPending}
                           onClick={() =>
                             composeAction.mutate({ project: projectName, action: 'start' })
                           }
@@ -297,6 +302,7 @@ function DockerView() {
                         </button>
                         <button
                           type="button"
+                          disabled={composeAction.isPending}
                           onClick={() =>
                             composeAction.mutate({ project: projectName, action: 'restart' })
                           }
@@ -306,6 +312,7 @@ function DockerView() {
                         </button>
                         <button
                           type="button"
+                          disabled={composeAction.isPending}
                           onClick={() =>
                             composeAction.mutate({ project: projectName, action: 'stop' })
                           }
