@@ -24,7 +24,7 @@ export const systemHandlers = {
     mutates: true,
     schema: licenseStatusSchema,
     handler: (args, state) => {
-      const key = String(args.key ?? '').trim();
+      const key = String(args.licenseKey ?? '').trim();
       if (!key) throw new IpcError('invalidName', 'License key is required');
       state.license = {
         enforced: true,
@@ -32,7 +32,8 @@ export const systemHandlers = {
         plan: 'pro',
         modules: [],
         features: ['all'],
-        expiresAt: null,
+        // A paid activation carries the next offline-check deadline.
+        expiresAt: Math.floor(Date.now() / 1000) + 30 * 86_400,
       };
       return state.license;
     },
@@ -105,7 +106,10 @@ export const systemHandlers = {
   [CMD.VSCODE_CLEANUP_ORPHANS]: {
     mutates: true,
     schema: z.string(),
-    handler: () => 'Removed 3 orphaned VS Code extension directories (420 MB)',
+    handler: (_args, state) => {
+      state.doctorFindings = state.doctorFindings.filter((f) => f.fix !== 'vscode_cleanup_orphans');
+      return 'Removed 3 orphaned VS Code extension directories (420 MB)';
+    },
   },
   [CMD.VSCODE_VACUUM]: {
     mutates: true,
@@ -192,8 +196,8 @@ export const systemHandlers = {
     mutates: true,
     handler: (args, state) => {
       state.diagErrors.push({
-        at: Math.floor(Date.now() / 1000),
-        source: String(args.source ?? 'ui'),
+        epochMs: Date.now(),
+        source: (['ipc', 'ui', 'panic'] as const).find((s) => s === args.source) ?? 'ui',
         kind: String(args.kind ?? 'unknown'),
         message: String(args.message ?? ''),
         command: args.command ? String(args.command) : null,

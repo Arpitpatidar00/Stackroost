@@ -56,7 +56,7 @@ export const brewHandlers = {
   [CMD.SERVICES_DIAGNOSE]: {
     schema: diagnosisSchema,
     handler: (args) => ({
-      name: String(args.name ?? args.formula ?? 'postgresql@16'),
+      name: String(args.name ?? 'postgresql@16'),
       cause: null,
       fix: null,
       checks: [
@@ -188,6 +188,9 @@ export const brewHandlers = {
       const name = String(args.name ?? '');
       const pkg = state.packages.find((p) => p.name === name);
       if (pkg) pkg.pinned = true;
+      // `brew outdated --json` reports pinned too, and PackagesPage prefers it.
+      const outdated = state.outdatedPackages.find((o) => o.name === name);
+      if (outdated) outdated.pinned = true;
       if (!state.pinnedPackages.includes(name)) state.pinnedPackages.push(name);
     },
   },
@@ -197,6 +200,8 @@ export const brewHandlers = {
       const name = String(args.name ?? '');
       const pkg = state.packages.find((p) => p.name === name);
       if (pkg) pkg.pinned = false;
+      const outdated = state.outdatedPackages.find((o) => o.name === name);
+      if (outdated) outdated.pinned = false;
       state.pinnedPackages = state.pinnedPackages.filter((p) => p !== name);
     },
   },

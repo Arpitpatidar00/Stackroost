@@ -52,6 +52,10 @@ export interface MockState {
   remoteState: Record<string, unknown>;
   remoteSnapshots: Record<string, unknown>;
   remoteTunnels: Record<string, unknown>[];
+  /** Host ids with a live ControlMaster (remote_connect / remote_disconnect). */
+  remoteConnected: string[];
+  /** Dev-server pids stopped via projects_stop_process (hidden from profile.running). */
+  projectStoppedPids: number[];
   remoteRunbooks: Record<string, unknown>[];
   remoteDeploys: Record<string, unknown>[];
   dockerRuntime: Record<string, unknown>;

@@ -15,6 +15,7 @@ import {
   queryResultSchema,
 } from '@/features/databases/api/databases.schema';
 import { browsePageSchema, dbSchemaSchema } from '@/features/databases/api/explorer.schema';
+import { IpcError } from '../../ipc-error';
 import { GOLDEN_FIXTURES } from '../scenarios/default';
 import type { MockEntry } from '../types';
 
@@ -29,17 +30,24 @@ export const dockerAndDatabaseHandlers = {
   },
   [CMD.DOCKER_CONTAINER_ACTION]: {
     mutates: true,
+    // Rust: docker_container_action(name: String, action: DockerAction).
     handler: (args, state) => {
-      const id = String(args.id ?? '');
+      const name = String(args.name ?? '');
       const action = String(args.action ?? '');
       if (action === 'remove') {
-        state.dockerContainers = state.dockerContainers.filter((c) => c.id !== id);
+        state.dockerContainers = state.dockerContainers.filter((c) => c.name !== name);
         return;
       }
-      const c = state.dockerContainers.find((x) => x.id === id);
+      const c = state.dockerContainers.find((x) => x.name === name);
       if (c) {
-        if (action === 'stop') c.state = 'exited';
-        if (action === 'start' || action === 'restart') c.state = 'running';
+        if (action === 'stop') {
+          c.state = 'exited';
+          c.status = 'Exited (0) just now';
+        }
+        if (action === 'start' || action === 'restart') {
+          c.state = 'running';
+          c.status = 'Up 1 second';
+        }
       }
     },
   },
@@ -133,9 +141,10 @@ export const dockerAndDatabaseHandlers = {
     schema: dbGroupSchema,
     handler: (args, state) => {
       const input = (args.input as Record<string, unknown>) ?? {};
-      const existing = state.dbGroups.find((g) => g.id === input.id) ?? state.dbGroups[0] ?? {};
-      Object.assign(existing, input);
-      return existing as z.infer<typeof dbGroupSchema>;
+      const group = state.dbGroups.find((g) => g.id === input.id);
+      if (!group) throw new IpcError('notFound', `group ${String(input.id)} not found`);
+      Object.assign(group, input, { updatedAt: Math.floor(Date.now() / 1000) });
+      return group as z.infer<typeof dbGroupSchema>;
     },
   },
   [CMD.DB_DELETE_GROUP]: {
@@ -152,10 +161,18 @@ export const dockerAndDatabaseHandlers = {
   [CMD.DB_SAVE_CUSTOM_MAPPING]: {
     mutates: true,
     schema: dbCustomMappingSchema,
+    // Rust assigns id + timestamps; the input carries the column pair.
     handler: (args, state) => {
-      const mapping = (args.mapping as Record<string, unknown>) ?? {};
-      state.dbCustomMappings.push(mapping);
-      return mapping as z.infer<typeof dbCustomMappingSchema>;
+      const now = Math.floor(Date.now() / 1000);
+      const saved = {
+        notes: null,
+        ...((args.mapping as Record<string, unknown>) ?? {}),
+        id: `map-${Date.now()}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.dbCustomMappings.push(saved);
+      return saved as z.infer<typeof dbCustomMappingSchema>;
     },
   },
   [CMD.DB_DELETE_CUSTOM_MAPPING]: {
@@ -174,7 +191,11 @@ export const dockerAndDatabaseHandlers = {
     mutates: true,
     schema: dbRejectedCandidateSchema,
     handler: (args, state) => {
-      const rejected = (args.rejected as Record<string, unknown>) ?? {};
+      const input = (args.rejected as Record<string, unknown>) ?? {};
+      const rejected = {
+        ...input,
+        createdAt: Number(input.createdAt ?? Math.floor(Date.now() / 1000)),
+      };
       state.dbRejectedCandidates.push(rejected);
       return rejected as z.infer<typeof dbRejectedCandidateSchema>;
     },
@@ -223,10 +244,11 @@ export const dockerAndDatabaseHandlers = {
   [CMD.DB_CREATE_SNAPSHOT]: {
     mutates: true,
     schema: dbSnapshotSchema,
+    // Rust: db_create_snapshot(service_name: Option<String>, data_dir: String, label: String)
     handler: (args, state) => {
       const snap = {
         id: `snap-${Date.now()}`,
-        service: String(args.service ?? 'postgresql@16'),
+        service: String(args.serviceName ?? 'postgresql@16'),
         label: String(args.label ?? 'manual'),
         path: '~/.stackroost/backups/pg_snap_new.sql',
         createdAt: Math.floor(Date.now() / 1000),

@@ -20,11 +20,11 @@ export const doctorHandlers = {
     mutates: true,
     schema: z.string(),
     handler: (args, state) => {
-      const fixId = String(args.fixId ?? args.probeId ?? '');
-      state.doctorFindings = state.doctorFindings.filter((f) => f.probeId !== fixId);
+      // Rust: doctor_fix(fix_id) — a Finding's `fix` field names the fix it offers.
+      const fixId = String(args.fixId ?? '');
+      state.doctorFindings = state.doctorFindings.filter((f) => f.fix !== fixId);
       state.doctorJournal.unshift({
-        at: Math.floor(Date.now() / 1000),
-        probeId: fixId,
+        tsEpoch: Math.floor(Date.now() / 1000),
         action: 'fix',
         detail: `Fixed ${fixId}`,
       });

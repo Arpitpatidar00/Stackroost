@@ -115,7 +115,13 @@ export const kafkaAndProjectHandlers = {
   },
   [CMD.PROJECTS_PROFILE]: {
     schema: projectProfileSchema,
-    handler: () => GOLDEN_FIXTURES.projectProfile as z.infer<typeof projectProfileSchema>,
+    handler: (_args, state) => {
+      const profile = GOLDEN_FIXTURES.projectProfile as z.infer<typeof projectProfileSchema>;
+      return {
+        ...profile,
+        running: profile.running.filter((r) => !state.projectStoppedPids.includes(r.pid)),
+      };
+    },
   },
   [CMD.PROJECTS_CREATE_ENV]: {
     mutates: true,
@@ -124,7 +130,11 @@ export const kafkaAndProjectHandlers = {
   },
   [CMD.PROJECTS_STOP_PROCESS]: {
     mutates: true,
-    handler: () => undefined,
+    // Rust: projects_stop_process(path, pid)
+    handler: (args, state) => {
+      const pid = Number(args.pid);
+      if (Number.isFinite(pid)) state.projectStoppedPids.push(pid);
+    },
   },
   [CMD.PROJECTS_OPEN_IN]: {
     mutates: true,
@@ -155,14 +165,11 @@ export const kafkaAndProjectHandlers = {
   [CMD.PROJECTS_SAVE_WORKSPACE]: {
     mutates: true,
     schema: workspaceConfigSchema,
+    // Rust: projects_save_workspace(config: WorkspaceConfig) — upsert by id.
     handler: (args, state) => {
-      const ws = (args.workspace as Record<string, unknown>) ?? {
-        id: `ws-${Date.now()}`,
-        name: 'Dev Workspace',
-        steps: [],
-      };
-      state.workspaces.push(ws);
-      return ws as z.infer<typeof workspaceConfigSchema>;
+      const config = (args.config as Record<string, unknown>) ?? {};
+      state.workspaces = [...state.workspaces.filter((w) => w.id !== config.id), config];
+      return config as z.infer<typeof workspaceConfigSchema>;
     },
   },
   [CMD.PROJECTS_DELETE_WORKSPACE]: {
@@ -190,13 +197,9 @@ export const kafkaAndProjectHandlers = {
     mutates: true,
     schema: savedCommandSchema,
     handler: (args, state) => {
-      const cmd = (args.command as Record<string, unknown>) ?? {
-        id: `cmd-${Date.now()}`,
-        label: 'Test',
-        command: 'npm test',
-      };
-      state.savedCommands.push(cmd);
-      return cmd as z.infer<typeof savedCommandSchema>;
+      const command = (args.command as Record<string, unknown>) ?? {};
+      state.savedCommands = [...state.savedCommands.filter((c) => c.id !== command.id), command];
+      return command as z.infer<typeof savedCommandSchema>;
     },
   },
   [CMD.PROJECTS_DELETE_COMMAND]: {

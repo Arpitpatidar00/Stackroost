@@ -289,14 +289,14 @@ export function createDefaultState(): MockState {
         fix: null,
       },
       {
-        probeId: 'vscode_cache',
+        probeId: 'vscode_orphans',
         scope: 'vscode',
         severity: 'yellow',
         tag: 'storage',
         summary: 'VS Code Cached Extensions',
         explain: '3 orphaned extension data directories found (420 MB).',
         guide: ['Clear orphaned extensions in ~/Library/Application Support/Code'],
-        fix: 'Clean up orphaned caches',
+        fix: 'vscode_cleanup_orphans', // real id: services/doctor/vscode.rs
       },
     ],
     doctorJournal: [],
@@ -492,6 +492,8 @@ export function createDefaultState(): MockState {
       },
     },
     remoteTunnels: [],
+    remoteConnected: ['h-prod-api'],
+    projectStoppedPids: [],
     remoteRunbooks: [],
     remoteDeploys: [],
     dockerRuntime: {

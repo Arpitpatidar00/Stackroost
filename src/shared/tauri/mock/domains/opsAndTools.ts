@@ -181,14 +181,21 @@ export const opsAndToolHandlers = {
   [CMD.BACKUP_CREATE_DB]: {
     mutates: true,
     schema: backupRecordSchema,
+    // Rust: backup_create_db(config: BackupConfig) -> BackupRecord
     handler: (args, state) => {
+      const config = (args.config as Record<string, unknown>) ?? {};
+      const database = String(config.database ?? 'postgres');
+      const dir = String(
+        config.destinationDir ?? '~/Library/Application Support/Stackroost/backups',
+      );
       const rec = {
-        id: `bak-${Date.now()}`,
-        kind: 'database',
-        targetName: String(args.database ?? 'postgres'),
-        filePath: '~/.stackroost/backups/db-backup.sql',
+        id: `bk-${Date.now()}`,
+        sourceType: `${String(config.engine ?? 'postgres')}_${String(config.source ?? 'local')}`,
+        sourceName: database,
+        targetFile: `${dir}/${database}.sql.gz`,
         sizeBytes: 204800,
-        createdAtEpoch: Math.floor(Date.now() / 1000),
+        createdAt: Math.floor(Date.now() / 1000),
+        status: 'success',
       };
       state.backups.unshift(rec);
       return rec;
@@ -210,14 +217,17 @@ export const opsAndToolHandlers = {
   [CMD.BACKUP_ENV_FILES]: {
     mutates: true,
     schema: backupRecordSchema,
-    handler: (_args, state) => {
+    handler: (args, state) => {
+      const projectPath = String(args.projectPath ?? '~/code/app');
+      const name = projectPath.split('/').filter(Boolean).pop() ?? 'project';
       const rec = {
-        id: `bak-env-${Date.now()}`,
-        kind: 'env',
-        targetName: '.env',
-        filePath: '~/.stackroost/backups/env-backup.tar.gz',
+        id: `bk-env-${Date.now()}`,
+        sourceType: 'env_files',
+        sourceName: name,
+        targetFile: `~/Library/Application Support/Stackroost/backups/${name}-env.tar.gz`,
         sizeBytes: 4096,
-        createdAtEpoch: Math.floor(Date.now() / 1000),
+        createdAt: Math.floor(Date.now() / 1000),
+        status: 'success',
       };
       state.backups.unshift(rec);
       return rec;
@@ -345,7 +355,7 @@ export const opsAndToolHandlers = {
   [CMD.AI_PREPARE_PROMPT]: {
     schema: preparedPromptSchema,
     handler: (args) => ({
-      prompt: `Explain: ${String(args.input ?? '')}`,
+      prompt: `Explain: ${String(args.prompt ?? '')}`,
       notice: 'Secrets redacted before local inference',
     }),
   },

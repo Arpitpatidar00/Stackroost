@@ -96,6 +96,8 @@ export const macleanHandlers = {
         atEpoch: Math.floor(Date.now() / 1000),
         freedBytes: 183920000,
         items: ids,
+        errors: [],
+        auto: false,
       });
       return {
         atEpoch: Math.floor(Date.now() / 1000),
@@ -233,28 +235,39 @@ export const macleanHandlers = {
       processes:
         state.scenario === 'empty'
           ? []
-          : [
-              {
-                pid: 14210,
-                name: 'node',
-                category: 'Developer Tool',
-                idleWakeups: 12,
-                interruptWakeups: 8,
-                cpuTimeMs: 1420,
-                diskWriteBytes: 1048576,
-                energyImpactScore: 4.2,
-              },
-              {
-                pid: 4892,
-                name: 'postgres',
-                category: 'Database',
-                idleWakeups: 2,
-                interruptWakeups: 1,
-                cpuTimeMs: 500,
-                diskWriteBytes: 409600,
-                energyImpactScore: 1.1,
-              },
-            ],
+          : state.scenario === 'large'
+            ? Array.from({ length: 200 }, (_, i) => ({
+                pid: 20_000 + i,
+                name: `worker-${i}`,
+                category: 'system', // 'worker-N' matches no service/watcher rule in energy.rs
+                idleWakeups: i % 40,
+                interruptWakeups: i % 9,
+                cpuTimeMs: 1000 + i,
+                diskWriteBytes: 4096 * i,
+                energyImpactScore: Math.round((200 - i) * 10) / 100,
+              }))
+            : [
+                {
+                  pid: 14210,
+                  name: 'node',
+                  category: 'watcher',
+                  idleWakeups: 12,
+                  interruptWakeups: 8,
+                  cpuTimeMs: 1420,
+                  diskWriteBytes: 1048576,
+                  energyImpactScore: 4.2,
+                },
+                {
+                  pid: 4892,
+                  name: 'postgres',
+                  category: 'service',
+                  idleWakeups: 2,
+                  interruptWakeups: 1,
+                  cpuTimeMs: 500,
+                  diskWriteBytes: 409600,
+                  energyImpactScore: 1.1,
+                },
+              ],
       unpluggedSuggestion: null,
     }),
   },

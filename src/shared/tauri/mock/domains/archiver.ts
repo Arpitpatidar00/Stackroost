@@ -11,7 +11,37 @@ import {
   projectTokenUsageSchema,
   sessionContextAnalysisSchema,
 } from '@/features/archiver/api/archiver.schema';
-import type { MockEntry } from '../types';
+import type { MockEntry, MockState } from '../types';
+
+type Row = Record<string, unknown>;
+
+const stringList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+
+/** Move live chats into the archive folder for `dirName` (ArchivedProject shape). */
+function moveToArchive(state: MockState, dirName: string, chats: Row[]): void {
+  if (!chats.length) return;
+  const files = chats.map((c) => String(c.file));
+  state.claudeSessions = state.claudeSessions.filter((s) => !files.includes(String(s.file)));
+  let entry = state.claudeArchived.find((a) => a.dirName === dirName);
+  if (!entry) {
+    entry = { folder: dirName || 'archive', dirName: dirName || null, totalBytes: 0, chats: [] };
+    state.claudeArchived.push(entry);
+  }
+  (entry.chats as Row[]).push(...chats);
+  entry.totalBytes = Number(entry.totalBytes) + chats.length * 4096;
+}
+
+/** Remove `files` (all when empty) from an archive entry; drops the entry once empty. */
+function takeChats(state: MockState, entry: Row | undefined, files: string[]): Row[] {
+  if (!entry) return [];
+  const chats = entry.chats as Row[];
+  const taken = chats.filter((c) => !files.length || files.includes(String(c.file)));
+  entry.chats = chats.filter((c) => !taken.includes(c));
+  if (!(entry.chats as Row[]).length) {
+    state.claudeArchived = state.claudeArchived.filter((a) => a !== entry);
+  }
+  return taken;
+}
 
 export const archiverHandlers = {
   [CMD.CLAUDE_INSTALLED]: {
@@ -26,27 +56,25 @@ export const archiverHandlers = {
     schema: chatsSchema,
     handler: (_args, state) => state.claudeSessions as z.infer<typeof chatsSchema>,
   },
+  // Shapes follow commands/archiver.rs: archive → ArchiveResult, the rest → BulkResult.
   [CMD.CLAUDE_ARCHIVE]: {
     mutates: true,
     schema: archiveResultSchema,
     handler: (args, state) => {
       const dirName = String(args.dirName ?? '');
-      const count = state.claudeSessions.length;
-      state.claudeArchived.push({
-        dirName,
-        displayName: dirName,
-        sessions: count,
-        totalBytes: 102400,
-      });
-      return { archived: count, skipped: 0, totalBytes: 102400 };
+      const chats = state.claudeSessions.map((s) => ({ ...s }));
+      if (args.apply !== false) moveToArchive(state, dirName, chats);
+      return { candidates: chats.map((c) => String(c.file)), moved: chats.length, skipped: [] };
     },
   },
   [CMD.CLAUDE_ARCHIVE_FILES]: {
     mutates: true,
-    schema: archiveResultSchema,
-    handler: (args) => {
-      const files = Array.isArray(args.files) ? args.files : [];
-      return { archived: files.length, skipped: 0, totalBytes: files.length * 4096 };
+    schema: bulkResultSchema,
+    handler: (args, state) => {
+      const files = stringList(args.files);
+      const chats = state.claudeSessions.filter((s) => files.includes(String(s.file)));
+      moveToArchive(state, String(args.dirName ?? ''), chats);
+      return { done: chats.length, skipped: files.filter((f) => !chats.some((c) => c.file === f)) };
     },
   },
   [CMD.CLAUDE_ARCHIVED]: {
@@ -57,27 +85,29 @@ export const archiverHandlers = {
     mutates: true,
     schema: bulkResultSchema,
     handler: (args, state) => {
-      const dirName = String(args.dirName ?? '');
-      state.claudeArchived = state.claudeArchived.filter((a) => a.dirName !== dirName);
-      return { ok: 1, failed: 0 };
+      const entry = state.claudeArchived.find((a) => a.dirName === String(args.dirName ?? ''));
+      const restored = takeChats(state, entry, stringList(args.files));
+      state.claudeSessions.push(...restored);
+      return { done: restored.length, skipped: [] };
     },
   },
   [CMD.CLAUDE_DELETE]: {
     mutates: true,
     schema: bulkResultSchema,
     handler: (args, state) => {
-      const dirName = String(args.dirName ?? '');
-      state.claudeArchived = state.claudeArchived.filter((a) => a.dirName !== dirName);
-      return { ok: 1, failed: 0 };
+      const entry = state.claudeArchived.find((a) => a.folder === String(args.folder ?? ''));
+      const deleted = takeChats(state, entry, stringList(args.files));
+      return { done: deleted.length, skipped: [] };
     },
   },
   [CMD.CLAUDE_DELETE_LIVE]: {
     mutates: true,
     schema: bulkResultSchema,
     handler: (args, state) => {
-      const files = Array.isArray(args.files) ? args.files.map(String) : [];
+      const files = stringList(args.files);
+      const before = state.claudeSessions.length;
       state.claudeSessions = state.claudeSessions.filter((s) => !files.includes(String(s.file)));
-      return { ok: files.length, failed: 0 };
+      return { done: before - state.claudeSessions.length, skipped: [] };
     },
   },
   [CMD.CLAUDE_SETTINGS]: {
