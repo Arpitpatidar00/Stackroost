@@ -40,3 +40,12 @@ metadata.json
 test-results/
 playwright-report/
 blob-report/
+
+# Signing secrets: never commit (docs/release/SIGNING.md)
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+AuthKey_*.p8
+*.key
+!src-tauri/**/*.key.pub

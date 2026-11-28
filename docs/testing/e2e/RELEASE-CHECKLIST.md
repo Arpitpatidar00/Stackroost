@@ -23,6 +23,11 @@ Run before cutting or publishing any `v*` release tag:
    - A real destructive action's NSAlert shows the right title and blast radius (the suite only
      exercises the backup confirm).
    - Updater: Settings → Check for updates.
-5. **Manual verification (when signing/notarization secrets are configured)**
+5. **Signing and notarization** (setup: `docs/release/SIGNING.md`)
+   - `sh scripts/release/verify-macos.sh <Stackroost.app> <Stackroost.dmg>` must print PASS
+     (CI runs it on every tag and refuses to publish otherwise).
+   - Open the downloaded `.dmg` on a second Mac: no Gatekeeper warning.
+   - From an older installed version, Settings › Check for updates finds and installs it.
+6. **Manual verification (when signing/notarization secrets are configured)**
    - Verify Gatekeeper / `spctl --assess --type execute` on the signed `.app`.
    - Open `About Stackroost` / Settings diagnostics and confirm `core::diag` reports healthy status.
