@@ -40,6 +40,7 @@ npm run test:e2e     # playwright WebKit E2E suite (auto-starts Vite dev server)
 npm run test:e2e:smoke  # fast @smoke E2E tier
 npm run test:docker-lab # local Docker/DB lab smoke (requires Docker)
 npm run test:remote     # local SSH+Docker integration tests (requires Docker)
+npm run test:real-app   # drives the REAL app via macOS accessibility (agent-desktop); headed, quit npm start first
 npx vitest run src/shared/brew/reconcile.test.ts     # single file
 npx vitest run -t "reconcile merges intent"          # single test by name
 

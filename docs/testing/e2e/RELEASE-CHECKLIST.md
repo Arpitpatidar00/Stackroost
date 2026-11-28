@@ -13,6 +13,16 @@ Run before cutting or publishing any `v*` release tag:
    - Build release bundle: `npm run release`
    - Run smoke script: `sh scripts/e2e/app-smoke.sh src-tauri/target/release/bundle/macos/Stackroost.app`
    - Verify clean launch, >= 1 window (when Accessibility is granted), clean quit, and zero orphan processes.
-3. **Manual verification (when signing/notarization secrets are configured)**
+3. **Real-app suite (`npm run test:real-app`)**: drives the real dev build through macOS
+   accessibility. It covers launch, every page against the real backend, a native `NSAlert`
+   (opened and cancelled), the tray menu, close-to-tray, Dock reopen and quit. Quit any running
+   `npm start` first, and don't type while it runs (it is headed). See `e2e/README.md`.
+4. **Still manual**
+   - No white flash on launch (visual; the suite only proves the window appears).
+   - VoiceOver can operate the window after reopening it from the tray (BUG-A11Y-12).
+   - A real destructive action's NSAlert shows the right title and blast radius (the suite only
+     exercises the backup confirm).
+   - Updater: Settings → Check for updates.
+5. **Manual verification (when signing/notarization secrets are configured)**
    - Verify Gatekeeper / `spctl --assess --type execute` on the signed `.app`.
    - Open `About Stackroost` / Settings diagnostics and confirm `core::diag` reports healthy status.
