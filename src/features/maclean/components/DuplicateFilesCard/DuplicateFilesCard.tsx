@@ -243,6 +243,24 @@ export const DuplicateFilesCard = () => {
                               Copy 1
                             </Badge>
                           )}
+                          {file.isHardlink && (
+                            <Badge
+                              variant="neutral"
+                              className="ml-2 text-[9px] text-fg-muted"
+                              title="Hardlink sharing the exact same inode. Deleting frees 0 B."
+                            >
+                              Hardlink · frees 0 B
+                            </Badge>
+                          )}
+                          {file.isClone && (
+                            <Badge
+                              variant="neutral"
+                              className="ml-2 bg-ember-soft text-[9px] text-ember-text"
+                              title="APFS copy-on-write clone sharing physical extents. Deleting frees 0 B."
+                            >
+                              APFS clone · frees 0 B
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     );

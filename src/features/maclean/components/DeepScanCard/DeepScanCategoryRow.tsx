@@ -126,11 +126,30 @@ export const DeepScanCategoryRow = ({
         ? 'ok'
         : 'neutral';
 
-  const hasThinAction = category.availableActions.includes('thin_snapshots');
-  const hasFdaAction =
-    category.availableActions.includes('open_full_disk_access') ||
-    category.permissionBlockedCount > 0;
-  const hasUsersAction = category.availableActions.includes('open_users_settings');
+  let hasThinAction = false;
+  let hasFdaAction = category.permissionBlockedCount > 0;
+  let hasUsersAction = false;
+  for (const action of category.availableActions) {
+    switch (action) {
+      case 'thin_snapshots':
+        hasThinAction = true;
+        break;
+      case 'open_full_disk_access':
+        hasFdaAction = true;
+        break;
+      case 'open_users_settings':
+        hasUsersAction = true;
+        break;
+      case 'delete_snapshot':
+      case 'reveal':
+      case 'clean':
+        break;
+      default: {
+        const exhaustive: never = action;
+        void exhaustive;
+      }
+    }
+  }
 
   const handleThinSnapshots = () => {
     thinSnapshots.mutate(undefined, {

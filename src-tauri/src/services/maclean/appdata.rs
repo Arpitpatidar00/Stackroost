@@ -4,7 +4,7 @@
 // data, models and history are explained, never deleted here.
 
 use super::clean;
-use super::measure;
+use super::index::{dir_bytes_or_walk, StorageIndex};
 use super::store::Rules;
 use super::tools;
 use serde::Serialize;
@@ -264,7 +264,11 @@ fn tilde(p: &Path, home: &Path) -> String {
 }
 
 /// `.gemini/tasks/<id>/backup` folders, newest first.
-fn gemini_backups(home: &Path, cancel: &AtomicBool) -> Vec<SpotChild> {
+fn gemini_backups(
+    home: &Path,
+    index: Option<&StorageIndex>,
+    cancel: &AtomicBool,
+) -> Vec<SpotChild> {
     let Ok(rd) = std::fs::read_dir(home.join(".gemini/tasks")) else {
         return vec![];
     };
@@ -280,7 +284,7 @@ fn gemini_backups(home: &Path, cancel: &AtomicBool) -> Vec<SpotChild> {
                 .and_then(|m| m.modified())
                 .unwrap_or(SystemTime::UNIX_EPOCH);
             Some(SpotChild {
-                bytes: measure::du(&[backup.as_path()], &[], cancel).unwrap_or(0),
+                bytes: dir_bytes_or_walk(index, &[backup.as_path()], &[], cancel).unwrap_or(0),
                 label: format!("Task {}", e.file_name().to_string_lossy()),
                 path: backup.to_string_lossy().into_owned(),
                 modified_epoch: epoch(modified),
@@ -298,6 +302,15 @@ pub fn scan(
     cancel: &AtomicBool,
     running: &(dyn Fn(&str) -> bool + Sync),
 ) -> AppDataReport {
+    scan_with_index(home, None, cancel, running)
+}
+
+pub fn scan_with_index(
+    home: &Path,
+    index: Option<&StorageIndex>,
+    cancel: &AtomicBool,
+    running: &(dyn Fn(&str) -> bool + Sync),
+) -> AppDataReport {
     let spots: Vec<AppSpot> = std::thread::scope(|s| {
         let handles: Vec<_> = SPOTS
             .iter()
@@ -310,14 +323,14 @@ pub fn scan(
                         .filter(|p| p.exists())
                         .collect();
                     let children = if spot.kind == SpotKind::AgentBackup {
-                        gemini_backups(home, cancel)
+                        gemini_backups(home, index, cancel)
                     } else {
                         vec![]
                     };
                     let bytes = if spot.kind == SpotKind::AgentBackup {
                         children.iter().map(|c| c.bytes).sum()
                     } else {
-                        measure::du(&existing, &[], cancel).unwrap_or(0)
+                        dir_bytes_or_walk(index, &existing, &[], cancel).unwrap_or(0)
                     };
                     AppSpot {
                         id: spot.id.into(),
@@ -349,7 +362,15 @@ pub fn scan(
 }
 
 pub fn scan_live(home: &Path, cancel: &AtomicBool) -> AppDataReport {
-    scan(home, cancel, &tools::app_running)
+    scan_live_with_index(home, None, cancel)
+}
+
+pub fn scan_live_with_index(
+    home: &Path,
+    index: Option<&StorageIndex>,
+    cancel: &AtomicBool,
+) -> AppDataReport {
+    scan_with_index(home, index, cancel, &tools::app_running)
 }
 
 /// A clean target, resolved to real folders: a cache spot's id (its folders

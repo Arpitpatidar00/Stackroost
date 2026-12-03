@@ -5,9 +5,10 @@
 
 use super::disk::SnapshotInfo;
 use super::scan::{Cause, MapEntry};
+use crate::core::exec::{self, ExecOpts};
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
-use std::process::Command;
+use std::time::Duration;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -244,6 +245,17 @@ pub struct DeepSubItem {
     pub kind: String, // "snapshot" | "update_snapshot" | "cache" | "app" | "folder" | "file" | "user" | "restricted"
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeepAction {
+    ThinSnapshots,
+    DeleteSnapshot,
+    OpenFullDiskAccess,
+    OpenUsersSettings,
+    Reveal,
+    Clean,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeepCategory {
@@ -255,7 +267,7 @@ pub struct DeepCategory {
     pub severity: String, // "normal" | "warning" | "actionable"
     pub permission_blocked_count: usize,
     pub sub_items: Vec<DeepSubItem>,
-    pub available_actions: Vec<String>,
+    pub available_actions: Vec<DeepAction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,11 +336,8 @@ pub fn build_report(
     }
     let mut snap_actions = Vec::new();
     if snapshots.iter().any(|s| s.is_deletable) {
-        snap_actions.push("delete_snapshot".into());
-        snap_actions.push("thin_snapshots".into());
-    }
-    if purgeable_bytes > 0 {
-        snap_actions.push("purge_cache".into());
+        snap_actions.push(DeepAction::DeleteSnapshot);
+        snap_actions.push(DeepAction::ThinSnapshots);
     }
     categories.push(DeepCategory {
         id: "snapshots_purgeable".into(),
@@ -414,7 +423,7 @@ pub fn build_report(
         },
         permission_blocked_count: 0,
         sub_items: dev_sub_items,
-        available_actions: vec!["reveal".into(), "clean".into()],
+        available_actions: vec![DeepAction::Reveal, DeepAction::Clean],
     });
 
     // 3. Current User (~/<me>)
@@ -455,7 +464,7 @@ pub fn build_report(
         severity: "normal".into(),
         permission_blocked_count: 0,
         sub_items: my_sub_items,
-        available_actions: vec!["reveal".into()],
+        available_actions: vec![DeepAction::Reveal],
     });
 
     // 4. Other Users & Shared
@@ -503,7 +512,7 @@ pub fn build_report(
         },
         permission_blocked_count: 0,
         sub_items: other_sub_items,
-        available_actions: vec!["users_and_groups".into(), "reveal".into()],
+        available_actions: vec![DeepAction::OpenUsersSettings, DeepAction::Reveal],
     });
 
     // 5. System Data & Databases
@@ -549,7 +558,7 @@ pub fn build_report(
         },
         permission_blocked_count: 0,
         sub_items: sys_sub_items,
-        available_actions: vec!["reveal".into()],
+        available_actions: vec![DeepAction::Reveal],
     });
 
     // 6. Shared /Library & Applications
@@ -583,7 +592,7 @@ pub fn build_report(
         severity: "normal".into(),
         permission_blocked_count: 0,
         sub_items: apps_sub_items,
-        available_actions: vec!["reveal".into()],
+        available_actions: vec![DeepAction::Reveal],
     });
 
     // 7. macOS Installer & Update Leftovers
@@ -626,7 +635,7 @@ pub fn build_report(
         permission_blocked_count: 0,
         sub_items: inst_sub_items,
         available_actions: if inst_total > 0 {
-            vec!["reveal".into()]
+            vec![DeepAction::Reveal]
         } else {
             vec![]
         },
@@ -694,7 +703,7 @@ pub fn build_report(
             severity: "normal".into(),
             permission_blocked_count: 0,
             sub_items: other_data_items,
-            available_actions: vec!["reveal".into()],
+            available_actions: vec![DeepAction::Reveal],
         });
     }
 
@@ -803,7 +812,7 @@ pub fn build_report(
         available_actions: if full_disk_access {
             vec![]
         } else {
-            vec!["grant_fda".into()]
+            vec![DeepAction::OpenFullDiskAccess]
         },
     });
 
@@ -880,12 +889,17 @@ pub fn run_raw() -> AppResult<Vec<RawItem>> {
         "do shell script {} with administrator privileges",
         applescript_quote(DEEP_SCRIPT)
     );
-    let out = Command::new("/usr/bin/osascript")
-        .args(["-e", &apple])
-        .output()
-        .map_err(|e| AppError::Shell(format!("couldn't start osascript: {e}")))?;
+    let out = exec::run(
+        "/usr/bin/osascript",
+        &["-e", &apple],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15 * 60))
+            .with_max_out(16 * 1024 * 1024)
+            .no_check_exit(),
+    )
+    .map_err(|e| AppError::Shell(format!("couldn't start osascript: {e}")))?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
+        let err = out.stderr_str;
         if err.contains("-128") || err.contains("User canceled") {
             return Err(AppError::Cancelled(
                 "Cancelled — nothing was measured.".into(),
@@ -893,9 +907,7 @@ pub fn run_raw() -> AppResult<Vec<RawItem>> {
         }
         return Err(AppError::Shell(err.trim().to_string()));
     }
-    Ok(parse_raw_items(
-        &String::from_utf8_lossy(&out.stdout).replace('\r', "\n"),
-    ))
+    Ok(parse_raw_items(&out.stdout_str.replace('\r', "\n")))
 }
 
 /// Whether Stackroost itself holds Full Disk Access: the TCC folder is listable
@@ -1295,16 +1307,17 @@ mod tests {
     #[ignore]
     fn deep_script_runs_through_osascript_as_user() {
         let apple = format!("do shell script {}", applescript_quote(DEEP_SCRIPT));
-        let out = Command::new("/usr/bin/osascript")
-            .args(["-e", &apple])
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let rows = parse_output(&String::from_utf8_lossy(&out.stdout).replace('\r', "\n"));
+        let out = exec::run(
+            "/usr/bin/osascript",
+            &["-e", &apple],
+            ExecOpts::default()
+                .with_timeout(Duration::from_secs(15 * 60))
+                .with_max_out(16 * 1024 * 1024)
+                .no_check_exit(),
+        )
+        .unwrap();
+        assert!(out.status.success(), "{}", out.stderr_str);
+        let rows = parse_output(&out.stdout_str.replace('\r', "\n"));
         for (l, b) in &rows {
             println!("  {l:<45} {:>7.1} GB", *b as f64 / GIB as f64);
         }
@@ -1313,5 +1326,37 @@ mod tests {
             "user homes listed"
         );
         assert!(rows.iter().any(|(l, _)| l == "/Library"));
+    }
+
+    #[test]
+    fn deep_actions_match_ui_names_and_omit_purge_cache() {
+        let raw = vec![
+            RawItem {
+                tag: "user_total".into(),
+                name: "other".into(),
+                path: "/Users/other".into(),
+                bytes: 10 * GIB,
+            },
+            RawItem {
+                tag: "eperm".into(),
+                name: "Mail".into(),
+                path: "/Users/me/Library/Mail".into(),
+                bytes: 0,
+            },
+        ];
+        let r = build_report(&raw, "me", &[], 20 * GIB, &[], 5 * GIB, false);
+        let by = |id: &str| r.categories.iter().find(|c| c.id == id).unwrap();
+        assert!(by("other_users")
+            .available_actions
+            .contains(&DeepAction::OpenUsersSettings));
+        assert!(by("unindexed_restricted")
+            .available_actions
+            .contains(&DeepAction::OpenFullDiskAccess));
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(json.contains("\"open_users_settings\""), "{json}");
+        assert!(json.contains("\"open_full_disk_access\""), "{json}");
+        assert!(!json.contains("\"users_and_groups\""), "{json}");
+        assert!(!json.contains("\"grant_fda\""), "{json}");
+        assert!(!json.contains("\"purge_cache\""), "{json}");
     }
 }

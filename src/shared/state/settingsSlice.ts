@@ -17,6 +17,7 @@ interface SettingsState {
   /** Mac Clean tray automation, read by Rust (`maclean::background`); 0 = off. */
   macleanAutoCleanDays: number;
   macleanLowDiskGb: number;
+  macleanGrowthAlertGb: number;
   quitBehavior: QuitBehavior;
   /** User drag-reorder of service cards, by formula. Unknown/new formulas sort last. */
   cardOrder: string[];
@@ -52,6 +53,7 @@ export type PersistedSettings = Pick<
   | 'remoteBackgroundMinutes'
   | 'macleanAutoCleanDays'
   | 'macleanLowDiskGb'
+  | 'macleanGrowthAlertGb'
   | 'quitBehavior'
   | 'cardOrder'
   | 'enabledModules'
@@ -74,6 +76,7 @@ export const PERSISTED_KEYS = [
   'remoteBackgroundMinutes',
   'macleanAutoCleanDays',
   'macleanLowDiskGb',
+  'macleanGrowthAlertGb',
   'quitBehavior',
   'cardOrder',
   'enabledModules',
@@ -97,6 +100,7 @@ const initialState: SettingsState = {
   remoteBackgroundMinutes: 0,
   macleanAutoCleanDays: 0,
   macleanLowDiskGb: 0,
+  macleanGrowthAlertGb: 0,
   quitBehavior: 'stopUnlinked',
   cardOrder: [],
   enabledModules: null,
@@ -135,6 +139,9 @@ const settingsSlice = createSlice({
     },
     setMacleanLowDiskGb(state, action: PayloadAction<number>) {
       state.macleanLowDiskGb = action.payload;
+    },
+    setMacleanGrowthAlertGb(state, action: PayloadAction<number>) {
+      state.macleanGrowthAlertGb = action.payload;
     },
     setQuitBehavior(state, action: PayloadAction<QuitBehavior>) {
       state.quitBehavior = action.payload;
@@ -207,6 +214,7 @@ export const {
   setRemoteBackgroundMinutes,
   setMacleanAutoCleanDays,
   setMacleanLowDiskGb,
+  setMacleanGrowthAlertGb,
   setQuitBehavior,
   setCardOrder,
   setEnabledModules,

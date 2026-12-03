@@ -7,15 +7,24 @@ use crate::error::{AppError, AppResult};
 use crate::maclean::appdata::{self, AppDataReport};
 use crate::maclean::catalog::{self, Env};
 use crate::maclean::clean::{self, CleanResult, ItemResult};
+use crate::maclean::index::{self, ChildrenSort, IndexChildrenPage, IndexSummary, StorageIndex};
 use crate::maclean::projects::{self, ProjectsReport};
 use crate::maclean::scan::{self, ScanInputs, StorageReport};
 use crate::maclean::store::{JournalEntry, Rules};
 use crate::maclean::{disk, MacleanState};
+use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Measurement progress while a scan runs ("Library" 5/21).
 pub const PROGRESS_EVENT: &str = "maclean://progress";
+
+/// Live progress while building the unified storage index.
+pub const INDEX_PROGRESS_EVENT: &str = "maclean://index-progress";
+
+/// Emitted when a unified `StorageIndex` snapshot finishes building.
+pub const INDEX_READY_EVENT: &str = "maclean://index-ready";
 
 /// Per-item state while a clean runs.
 pub const CLEAN_EVENT: &str = "maclean://clean";
@@ -26,6 +35,82 @@ struct CleanProgress<'a> {
     id: &'a str,
     state: &'a str,
     message: &'a str,
+}
+
+fn invalidate_storage_index(state: &MacleanState) {
+    if let Ok(mut guard) = state.storage_index.lock() {
+        *guard = None;
+    }
+}
+
+fn cached_storage_index(state: &MacleanState) -> Option<Arc<StorageIndex>> {
+    state.storage_index.lock().ok().and_then(|g| g.clone())
+}
+
+fn build_and_cache_index(
+    app: &AppHandle,
+    state: &MacleanState,
+    cancel: &std::sync::atomic::AtomicBool,
+    rules: &Rules,
+    home: std::path::PathBuf,
+    brew_prefix: Option<String>,
+    force_refresh: bool,
+) -> AppResult<Arc<StorageIndex>> {
+    let _busy = state
+        .index_busy
+        .try_lock()
+        .map_err(|_| AppError::Busy("Storage index is already building.".into()))?;
+    if !force_refresh {
+        if let Some(existing) = cached_storage_index(state) {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            if now.saturating_sub(existing.indexed_at) <= 5 {
+                return Ok(existing);
+            }
+        }
+    }
+    let gen = state.index_gen.fetch_add(1, Ordering::Relaxed) + 1;
+    let cfg = index::collect_system_scan_config(gen, home, brew_prefix, rules.clone());
+    let built = index::build_index(&cfg, cancel, |p| {
+        let _ = app.emit(INDEX_PROGRESS_EVENT, &p);
+    })
+    .map_err(AppError::Cancelled)?;
+    let arc = Arc::new(built);
+    let summary = arc.summary();
+    if let Ok(mut guard) = state.storage_index.lock() {
+        *guard = Some(Arc::clone(&arc));
+    }
+    // Record snapshot into trend store
+    let top_dirs: std::collections::HashMap<String, u64> =
+        arc.collect_top_directories(500).into_iter().collect();
+    let mut cats = std::collections::HashMap::new();
+    for c in &arc.category_totals {
+        cats.insert(c.category.id().to_string(), c.allocated_bytes);
+    }
+    let now = crate::doctor::claude::now_epoch();
+    let date = crate::services::maclean::trends::chrono_free_date(now / 86400);
+    let swap_used = crate::services::maclean::memory::swap_used_bytes();
+    if let Some(home) = crate::doctor::paths::home() {
+        let base_dir = home.join(".config").join("stackroost");
+        let hist_file = crate::services::maclean::trends::history_path(&base_dir);
+        let mut store = crate::services::maclean::trends::TrendStore::load(&hist_file);
+        store.record_snapshot(
+            crate::services::maclean::trends::TrendRecord {
+                date,
+                timestamp: now,
+                free_disk_bytes: arc.volume.free_bytes,
+                total_disk_bytes: arc.volume.total_capacity_bytes,
+                swap_used_bytes: swap_used,
+                categories: cats,
+                top_directories: top_dirs,
+            },
+            false,
+        );
+        let _ = store.save(&hist_file);
+    }
+    let _ = app.emit(INDEX_READY_EVENT, &summary);
+    Ok(arc)
 }
 
 /// The full storage report. Read-only; streams progress; one at a time
@@ -44,12 +129,27 @@ pub async fn maclean_scan(app: AppHandle) -> AppResult<StorageReport> {
         let home = crate::doctor::paths::home()
             .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
         let user = std::env::var("USER").unwrap_or_default();
+        let brew_prefix = app.state::<AppContext>().brew_prefix.clone();
+        let cached_index = match build_and_cache_index(
+            &app,
+            &state,
+            &state.cancel,
+            &rules,
+            home.clone(),
+            brew_prefix.clone(),
+            false,
+        ) {
+            Ok(idx) => Some(idx),
+            Err(AppError::Cancelled(m)) => return Err(AppError::Cancelled(m)),
+            Err(_) => cached_storage_index(&state),
+        };
         let inputs = ScanInputs {
             home: home.clone(),
             user,
-            brew_prefix: app.state::<AppContext>().brew_prefix.clone(),
+            brew_prefix,
             rules: &rules,
             cancel: &state.cancel,
+            index: cached_index.as_deref(),
         };
         let report = scan::run(&inputs, &|p| {
             let _ = app.emit(PROGRESS_EVENT, &p);
@@ -74,13 +174,16 @@ pub async fn maclean_scan(app: AppHandle) -> AppResult<StorageReport> {
         }
         let free_bytes = report.disk.free_bytes;
         let total_bytes = report.disk.total_bytes;
+        let swap_used_bytes =
+            crate::maclean::memory::sample(&state.memory, ts).map_or(0, |m| m.swap_used_bytes);
         trend_store.record(crate::services::maclean::trends::TrendRecord {
             date,
             timestamp: ts,
             free_disk_bytes: free_bytes,
             total_disk_bytes: total_bytes,
-            swap_used_bytes: 0,
+            swap_used_bytes,
             categories,
+            top_directories: std::collections::HashMap::new(),
         });
         let _ = trend_store.save(&hist_file);
         Ok(report)
@@ -90,9 +193,9 @@ pub async fn maclean_scan(app: AppHandle) -> AppResult<StorageReport> {
 
 #[tauri::command]
 pub async fn maclean_cancel_scan(app: AppHandle) -> AppResult<()> {
-    app.state::<MacleanState>()
-        .cancel
-        .store(true, Ordering::Relaxed);
+    let state = app.state::<MacleanState>();
+    state.cancel.store(true, Ordering::Relaxed);
+    state.index_cancel.store(true, Ordering::Relaxed);
     Ok(())
 }
 
@@ -116,12 +219,14 @@ pub async fn maclean_clean(app: AppHandle, ids: Vec<String>) -> AppResult<CleanR
         let rules = state.read()?.rules.clone();
         let home = crate::doctor::paths::home()
             .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
+        let cached_index = cached_storage_index(&state);
         let env = Env {
             home,
             brew_prefix: app.state::<AppContext>().brew_prefix.clone(),
             rules: &rules,
             now: std::time::SystemTime::now(),
             cancel: &state.cancel,
+            index: cached_index.as_deref(),
         };
         let docker = catalog::docker_usage(&env);
 
@@ -231,6 +336,7 @@ pub async fn maclean_clean(app: AppHandle, ids: Vec<String>) -> AppResult<CleanR
             });
             Ok(())
         });
+        invalidate_storage_index(&state);
         Ok(result)
     })
     .await
@@ -356,8 +462,15 @@ pub async fn maclean_drill(
         let prefix = app.state::<AppContext>().brew_prefix.clone();
         crate::maclean::explore::drill_roots(&id, &home, prefix.as_deref())
             .ok_or_else(|| AppError::InvalidName(format!("can't look inside {id}")))?;
-        crate::maclean::explore::drill(&id, &home, prefix.as_deref(), &state.cancel)
-            .ok_or_else(|| AppError::Cancelled("Cancelled.".into()))
+        let cached_index = cached_storage_index(&state);
+        crate::maclean::explore::drill_indexed(
+            &id,
+            &home,
+            prefix.as_deref(),
+            cached_index.as_deref(),
+            &state.cancel,
+        )
+        .ok_or_else(|| AppError::Cancelled("Cancelled.".into()))
     })
     .await
 }
@@ -401,10 +514,11 @@ pub async fn maclean_reveal(app: AppHandle, path: String) -> AppResult<()> {
                 ))
             }
         }
-        std::process::Command::new("/usr/bin/open")
-            .args(["-R", "--", &path])
-            .status()
-            .map_err(|e| AppError::Shell(format!("open failed: {e}")))?;
+        crate::core::exec::run(
+            "/usr/bin/open",
+            &["-R", "--", &path],
+            crate::core::exec::ExecOpts::default().with_timeout(std::time::Duration::from_secs(5)),
+        )?;
         Ok(())
     })
     .await
@@ -414,10 +528,11 @@ pub async fn maclean_reveal(app: AppHandle, path: String) -> AppResult<()> {
 #[tauri::command]
 pub async fn maclean_open_full_disk_access() -> AppResult<()> {
     blocking(move || {
-        std::process::Command::new("/usr/bin/open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
-            .status()
-            .map_err(|e| AppError::Shell(format!("Failed to open Full Disk Access: {e}")))?;
+        crate::core::exec::run(
+            "/usr/bin/open",
+            &["x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"],
+            crate::core::exec::ExecOpts::default().with_timeout(std::time::Duration::from_secs(5)),
+        )?;
         Ok(())
     })
     .await
@@ -427,13 +542,21 @@ pub async fn maclean_open_full_disk_access() -> AppResult<()> {
 #[tauri::command]
 pub async fn maclean_open_users_and_groups() -> AppResult<()> {
     blocking(move || {
-        let res = std::process::Command::new("/usr/bin/open")
-            .arg("x-apple.systempreferences:com.apple.Users-Profiles-Settings.extension")
-            .status();
-        if res.is_err() || !res.as_ref().unwrap().success() {
-            let _ = std::process::Command::new("/usr/bin/open")
-                .arg("/System/Library/PreferencePanes/Accounts.prefPane")
-                .status();
+        let opts = crate::core::exec::ExecOpts::default()
+            .with_timeout(std::time::Duration::from_secs(5))
+            .no_check_exit();
+        let res = crate::core::exec::run(
+            "/usr/bin/open",
+            &["x-apple.systempreferences:com.apple.Users-Profiles-Settings.extension"],
+            opts.clone(),
+        );
+        if res.is_err() || !res.as_ref().unwrap().status.success() {
+            crate::core::exec::run(
+                "/usr/bin/open",
+                &["/System/Library/PreferencePanes/Accounts.prefPane"],
+                crate::core::exec::ExecOpts::default()
+                    .with_timeout(std::time::Duration::from_secs(5)),
+            )?;
         }
         Ok(())
     })
@@ -444,12 +567,14 @@ pub async fn maclean_open_users_and_groups() -> AppResult<()> {
 #[tauri::command]
 pub async fn maclean_thin_snapshots() -> AppResult<String> {
     blocking(move || {
-        let out = std::process::Command::new("/usr/bin/tmutil")
-            .args(["thinlocalsnapshots", "/", "999999999999", "4"])
-            .output()
-            .map_err(|e| AppError::Shell(format!("Failed to run tmutil: {e}")))?;
-        let msg = String::from_utf8_lossy(&out.stdout).to_string();
-        Ok(msg)
+        let out = crate::core::exec::run(
+            "/usr/bin/tmutil",
+            &["thinlocalsnapshots", "/", "999999999999", "4"],
+            crate::core::exec::ExecOpts::default()
+                .with_timeout(std::time::Duration::from_secs(30))
+                .no_check_exit(),
+        )?;
+        Ok(out.stdout_str)
     })
     .await
 }
@@ -468,16 +593,20 @@ pub async fn maclean_delete_snapshot(app: AppHandle, date: String) -> AppResult<
         if date.contains('/') || date.contains(';') || date.contains('&') || date.contains(' ') {
             return Err(AppError::InvalidName("Invalid snapshot identifier".into()));
         }
-        let out = std::process::Command::new("/usr/bin/tmutil")
-            .args(["deletelocalsnapshots", &date])
-            .output()
-            .map_err(|e| AppError::Shell(format!("Failed to run tmutil: {e}")))?;
+        let out = crate::core::exec::run(
+            "/usr/bin/tmutil",
+            &["deletelocalsnapshots", &date],
+            crate::core::exec::ExecOpts::default()
+                .with_timeout(std::time::Duration::from_secs(30))
+                .no_check_exit(),
+        )?;
         if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(AppError::Shell(format!("Failed to delete snapshot: {err}")));
+            return Err(AppError::Shell(format!(
+                "Failed to delete snapshot: {}",
+                out.stderr_str.trim()
+            )));
         }
-        let msg = String::from_utf8_lossy(&out.stdout).to_string();
-        Ok(msg)
+        Ok(out.stdout_str)
     })
     .await
 }
@@ -522,10 +651,16 @@ pub async fn maclean_delete_path(app: AppHandle, path: String) -> AppResult<Stri
             (0, s) => Err(AppError::Forbidden(format!(
                 "macOS refused all {s} items (in use or protected). Quit the apps using them and try again."
             ))),
-            (m, 0) => Ok(format!("Moved {m} items to the Trash.")),
-            (m, s) => Ok(format!(
-                "Moved {m} items to the Trash; skipped {s} in use or protected by macOS."
-            )),
+            (m, 0) => {
+                invalidate_storage_index(&app.state::<MacleanState>());
+                Ok(format!("Moved {m} items to the Trash."))
+            }
+            (m, s) => {
+                invalidate_storage_index(&app.state::<MacleanState>());
+                Ok(format!(
+                    "Moved {m} items to the Trash; skipped {s} in use or protected by macOS."
+                ))
+            }
         }
     })
     .await
@@ -573,17 +708,7 @@ fn state_deep_listed(app: &AppHandle, path: &str) -> bool {
 }
 
 fn chrono_free_date(days_since_epoch: u64) -> String {
-    let z = days_since_epoch as i64 + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}")
+    crate::services::maclean::trends::chrono_free_date(days_since_epoch)
 }
 
 #[tauri::command]
@@ -594,7 +719,14 @@ pub async fn maclean_ghost_scan(
     blocking(move || {
         let home = crate::doctor::paths::home()
             .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
-        let report = crate::services::maclean::ghost::scan_ghost_leftovers(&home);
+        let ctx = app.state::<AppContext>();
+        let brew_lock = app.state::<crate::brew::BrewLock>();
+        let report = crate::services::maclean::ghost::scan_ghost_leftovers_with(
+            &home,
+            ctx.brew_bin.as_deref().map(std::path::Path::new),
+            ctx.brew_prefix.as_deref().map(std::path::Path::new),
+            Some(&brew_lock.0),
+        );
         if let Ok(mut paths) = app.state::<MacleanState>().last_ghost_paths.lock() {
             *paths = report.leftovers.iter().map(|l| l.path.clone()).collect();
         }
@@ -608,20 +740,30 @@ pub async fn maclean_ghost_clean(app: AppHandle, ids: Vec<String>) -> AppResult<
     confirm_action(
         &app,
         &format!(
-            "Clean {} ghost leftover item{}?",
+            "Move {} ghost leftover item{} to the Trash?",
             ids.len(),
             if ids.len() == 1 { "" } else { "s" }
         ),
-        "This will permanently delete leftover application support folders for uninstalled apps.",
-        "Delete Leftovers",
+        "This moves the selected leftover caches, preferences, saved state, and dead LaunchAgents to the Trash. You can put them back from the Trash.",
+        "Move to Trash",
         true,
     )?;
     blocking(move || {
         let home = crate::doctor::paths::home()
             .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
-        let report = crate::services::maclean::ghost::scan_ghost_leftovers(&home);
-        crate::services::maclean::ghost::clean_ghost_leftovers(&home, &ids, &report.leftovers)
-            .map_err(AppError::Io)
+        let ctx = app.state::<AppContext>();
+        let brew_lock = app.state::<crate::brew::BrewLock>();
+        let report = crate::services::maclean::ghost::scan_ghost_leftovers_with(
+            &home,
+            ctx.brew_bin.as_deref().map(std::path::Path::new),
+            ctx.brew_prefix.as_deref().map(std::path::Path::new),
+            Some(&brew_lock.0),
+        );
+        let freed =
+            crate::services::maclean::ghost::clean_ghost_leftovers(&home, &ids, &report.leftovers)
+                .map_err(AppError::Io)?;
+        invalidate_storage_index(&app.state::<MacleanState>());
+        Ok(freed)
     })
     .await
 }
@@ -758,10 +900,8 @@ pub async fn maclean_trends(
     blocking(move || {
         let home = crate::doctor::paths::home()
             .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
-        let hist_file = home
-            .join(".config")
-            .join("stackroost")
-            .join("maclean-history.json");
+        let base_dir = home.join(".config").join("stackroost");
+        let hist_file = crate::services::maclean::trends::history_path(&base_dir);
         let store = crate::services::maclean::trends::TrendStore::load(&hist_file);
         Ok(store.report())
     })
@@ -824,6 +964,7 @@ pub async fn maclean_duplicates_delete(app: AppHandle, paths: Vec<String>) -> Ap
                 duplicates::forget_paths(r, &paths);
             }
         }
+        invalidate_storage_index(&state);
         Ok(freed)
     })
     .await
@@ -908,8 +1049,12 @@ pub async fn maclean_projects_scan(app: AppHandle) -> AppResult<ProjectsReport> 
         // Their own flag: resetting the shared one could undo a Cancel on the main scan.
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let rules = state.read()?.rules.clone();
-        let report = projects::scan(&home_dir()?, &rules, &cancel)
-            .ok_or_else(|| AppError::Cancelled("Scan cancelled — nothing was measured.".into()))?;
+        let cached_index = cached_storage_index(&state);
+        let report =
+            projects::scan_with_index(&home_dir()?, &rules, cached_index.as_deref(), &cancel)
+                .ok_or_else(|| {
+                    AppError::Cancelled("Scan cancelled — nothing was measured.".into())
+                })?;
         if let Ok(mut last) = state.last_projects.lock() {
             *last = Some(report.clone());
         }
@@ -967,6 +1112,7 @@ pub async fn maclean_clean_projects(app: AppHandle, paths: Vec<String>) -> AppRe
         if let Ok(mut last) = state.last_projects.lock() {
             *last = None;
         }
+        invalidate_storage_index(&state);
         Ok(result)
     })
     .await
@@ -985,7 +1131,8 @@ pub async fn maclean_appdata_scan(app: AppHandle) -> AppResult<AppDataReport> {
             .map_err(|_| AppError::Busy("App data is already being scanned or cleaned.".into()))?;
         // Their own flag: resetting the shared one could undo a Cancel on the main scan.
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        let report = appdata::scan_live(&home_dir()?, &cancel);
+        let cached_index = cached_storage_index(&state);
+        let report = appdata::scan_live_with_index(&home_dir()?, cached_index.as_deref(), &cancel);
         if let Ok(mut last) = state.last_appdata.lock() {
             *last = Some(report.clone());
         }
@@ -1049,7 +1196,443 @@ pub async fn maclean_clean_appdata(app: AppHandle, targets: Vec<String>) -> AppR
         if let Ok(mut last) = state.last_appdata.lock() {
             *last = None;
         }
+        invalidate_storage_index(&state);
         Ok(result)
+    })
+    .await
+}
+
+/// Builds or refreshes the unified APFS-aware `StorageIndex` (read-only scan).
+#[tauri::command]
+pub async fn maclean_index_scan(app: AppHandle) -> AppResult<IndexSummary> {
+    crate::core::consent::require_consent(crate::core::consent::DataSource::LibraryScan)?;
+    blocking(move || {
+        let state = app.state::<MacleanState>();
+        state.index_cancel.store(false, Ordering::Relaxed);
+        let rules = state.read()?.rules.clone();
+        let home = home_dir()?;
+        let brew_prefix = app.state::<AppContext>().brew_prefix.clone();
+        let idx = build_and_cache_index(
+            &app,
+            &state,
+            &state.index_cancel,
+            &rules,
+            home,
+            brew_prefix,
+            true,
+        )?;
+        Ok(idx.summary())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_index_cancel(app: AppHandle) -> AppResult<()> {
+    app.state::<MacleanState>()
+        .index_cancel
+        .store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn maclean_index_children(
+    app: AppHandle,
+    node_id: Option<u32>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    sort: Option<ChildrenSort>,
+) -> AppResult<IndexChildrenPage> {
+    crate::core::consent::require_consent(crate::core::consent::DataSource::LibraryScan)?;
+    blocking(move || {
+        let state = app.state::<MacleanState>();
+        let idx = cached_storage_index(&state)
+            .ok_or_else(|| AppError::NotFound("Storage index has not been built yet.".into()))?;
+        let target = node_id.unwrap_or_else(|| idx.home_id.unwrap_or(0));
+        idx.children_page(
+            target,
+            offset.unwrap_or(0),
+            limit.unwrap_or(100),
+            sort.unwrap_or_default(),
+        )
+        .ok_or_else(|| AppError::NotFound(format!("Unknown index node {target}.")))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_index_summary(app: AppHandle) -> AppResult<Option<IndexSummary>> {
+    crate::core::consent::require_consent(crate::core::consent::DataSource::LibraryScan)?;
+    blocking(move || {
+        let state = app.state::<MacleanState>();
+        Ok(cached_storage_index(&state).map(|idx| idx.summary()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_index_resolve_path(app: AppHandle, path: String) -> AppResult<Option<u32>> {
+    let state = app.state::<MacleanState>();
+    if let Some(index) = cached_storage_index(&state) {
+        Ok(index.find_path(std::path::Path::new(&path)))
+    } else {
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub async fn maclean_index_trash_node(app: AppHandle, node_id: u32) -> AppResult<String> {
+    crate::core::consent::require_consent(crate::core::consent::DataSource::LibraryScan)?;
+    blocking(move || {
+        let state = app.state::<MacleanState>();
+        let index = cached_storage_index(&state)
+            .ok_or_else(|| AppError::NotFound("Storage index has not been built yet.".into()))?;
+        let node = index
+            .nodes
+            .get(node_id as usize)
+            .ok_or_else(|| AppError::NotFound(format!("Node id {node_id} not found.")))?;
+
+        let path = index.node_path(node_id);
+        let home = crate::doctor::paths::home()
+            .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
+        let rules = state.read()?.rules.clone();
+
+        if (node.flags & crate::services::maclean::index::FLAG_PROTECTED) != 0
+            || node.safety == crate::services::maclean::catalog::registry::SafetyClass::Protected
+            || node.kind == crate::services::maclean::index::NodeKind::Locked
+        {
+            return Err(AppError::Forbidden(format!(
+                "Protected item '{}' cannot be moved to Trash.",
+                path.display()
+            )));
+        }
+
+        if let Some(why) = clean::refuse_reason(&path, &home, &rules) {
+            return Err(AppError::Forbidden(format!(
+                "Refused '{}': {why}",
+                path.display()
+            )));
+        }
+
+        if path.symlink_metadata().is_err() {
+            return Ok("Already gone — nothing left to clean.".into());
+        }
+
+        let file_name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+
+        confirm_action(
+            &app,
+            &format!("Move '{file_name}' to the Trash?"),
+            &format!(
+                "Item will be moved to ~/.Trash. Full path:\n{}",
+                path.display()
+            ),
+            "Move to Trash",
+            true,
+        )?;
+
+        clean::move_to_trash(&path, &home).map_err(AppError::Io)?;
+        invalidate_storage_index(&state);
+        Ok(format!("Moved '{file_name}' to Trash."))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_empty_trash(app: AppHandle) -> AppResult<String> {
+    blocking(move || {
+        let home = crate::doctor::paths::home()
+            .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
+        let trash = home.join(".Trash");
+        if !trash.exists() {
+            return Ok("Trash is already empty.".into());
+        }
+        confirm_action(
+            &app,
+            "Empty the Trash permanently?",
+            "All items currently in ~/.Trash will be permanently deleted. This action cannot be undone.",
+            "Empty Trash",
+            true,
+        )?;
+        let mut count = 0usize;
+        let mut freed = 0u64;
+        if let Ok(entries) = std::fs::read_dir(&trash) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if let Ok(meta) = p.symlink_metadata() {
+                    let sz = meta.len();
+                    let res = if meta.is_dir() {
+                        std::fs::remove_dir_all(&p)
+                    } else {
+                        std::fs::remove_file(&p)
+                    };
+                    if res.is_ok() {
+                        count += 1;
+                        freed += sz;
+                    }
+                }
+            }
+        }
+        let state = app.state::<MacleanState>();
+        invalidate_storage_index(&state);
+        Ok(format!("Emptied {count} items from Trash ({freed} bytes)."))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_index_large_files(
+    app: AppHandle,
+    scope_path: Option<String>,
+    min_bytes: Option<u64>,
+    type_filter: Option<String>,
+    limit: Option<usize>,
+) -> AppResult<Vec<crate::services::maclean::index::LargeFileEntry>> {
+    crate::core::consent::require_consent(crate::core::consent::DataSource::LibraryScan)?;
+    blocking(move || {
+        let state = app.state::<MacleanState>();
+        let index = cached_storage_index(&state)
+            .ok_or_else(|| AppError::NotFound("Storage index has not been built yet.".into()))?;
+
+        let scope_id = if let Some(ref path_str) = scope_path {
+            index.find_path(Path::new(path_str))
+        } else {
+            None
+        };
+
+        let min_b = min_bytes.unwrap_or(100 * 1024 * 1024);
+        let lim = limit.unwrap_or(100);
+
+        let files = index.collect_large_files(scope_id, min_b, lim * 2);
+
+        let filtered = if let Some(ref tf) = type_filter {
+            let filter = tf.to_lowercase();
+            if filter == "all" || filter.is_empty() {
+                files
+            } else {
+                files
+                    .into_iter()
+                    .filter(|f| {
+                        let ext = Path::new(&f.name)
+                            .extension()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        match filter.as_str() {
+                            "disk_images" => matches!(
+                                ext.as_str(),
+                                "dmg" | "iso" | "img" | "sparseimage" | "sparse" | "vmdk" | "qcow2"
+                            ),
+                            "archives" => matches!(
+                                ext.as_str(),
+                                "zip" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "7z" | "zst"
+                            ),
+                            "media" => matches!(
+                                ext.as_str(),
+                                "mov"
+                                    | "mp4"
+                                    | "mkv"
+                                    | "avi"
+                                    | "webm"
+                                    | "wav"
+                                    | "flac"
+                                    | "mp3"
+                                    | "aac"
+                            ),
+                            "ml_weights" => matches!(
+                                ext.as_str(),
+                                "bin" | "safetensors" | "onnx" | "pt" | "pth" | "gguf" | "ckpt"
+                            ),
+                            "logs_databases" => matches!(
+                                ext.as_str(),
+                                "log" | "db" | "sqlite" | "sqlite3" | "vscdb" | "rdb" | "aof"
+                            ),
+                            _ => true,
+                        }
+                    })
+                    .collect()
+            }
+        } else {
+            files
+        };
+
+        Ok(filtered.into_iter().take(lim).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_quick_look(path: String) -> AppResult<()> {
+    blocking(move || {
+        let p = std::path::Path::new(&path);
+        if !p.exists() {
+            return Err(AppError::NotFound("File not found.".into()));
+        }
+        let _ = crate::core::exec::run(
+            "/usr/bin/qlmanage",
+            &["-p", &path],
+            crate::core::exec::ExecOpts::default()
+                .with_timeout(std::time::Duration::from_secs(60))
+                .no_check_exit(),
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_uninstaller_scan(
+    app: AppHandle,
+) -> AppResult<crate::services::maclean::uninstaller::UninstallerReport> {
+    crate::core::consent::require_consent(crate::core::consent::DataSource::LibraryScan)?;
+    blocking(move || {
+        let home = crate::doctor::paths::home()
+            .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
+        let report = crate::services::maclean::uninstaller::scan_installed_apps(&home);
+        *app.state::<MacleanState>()
+            .last_uninstaller
+            .lock()
+            .map_err(|_| AppError::Io("uninstaller lock poisoned".into()))? = Some(report.clone());
+        Ok(report)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_uninstall_app(
+    app: AppHandle,
+    app_path: String,
+    artifact_paths: Vec<String>,
+) -> AppResult<u64> {
+    crate::core::consent::require_consent(crate::core::consent::DataSource::LibraryScan)?;
+    blocking(move || {
+        let state = app.state::<MacleanState>();
+        let home = crate::doctor::paths::home()
+            .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
+        let rules = state.read()?.rules.clone();
+
+        {
+            let guard = state
+                .last_uninstaller
+                .lock()
+                .map_err(|_| AppError::Io("uninstaller lock poisoned".into()))?;
+            let report = guard
+                .as_ref()
+                .ok_or_else(|| AppError::Forbidden("Scan applications first.".into()))?;
+            if !report.apps.iter().any(|a| a.app_path == app_path) {
+                return Err(AppError::Forbidden(format!(
+                    "Application '{app_path}' is not in the latest uninstaller scan."
+                )));
+            }
+        }
+
+        let app_p = std::path::Path::new(&app_path);
+        let app_name = app_p
+            .file_stem()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_default();
+        let count = artifact_paths.len();
+
+        confirm_action(
+            &app,
+            &format!(
+                "Uninstall '{app_name}' and move {count} item{} to Trash?",
+                if count == 1 { "" } else { "s" }
+            ),
+            &format!("All application binaries, Application Support files, preferences, and caches will be moved to ~/.Trash. You can restore them from the Trash if needed.\n\nTarget:\n{app_path}"),
+            "Move to Trash",
+            true,
+        )?;
+
+        let freed = crate::services::maclean::uninstaller::uninstall_app(
+            app_p,
+            &artifact_paths,
+            &home,
+            &rules,
+        )
+        .map_err(AppError::Forbidden)?;
+
+        invalidate_storage_index(&state);
+        Ok(freed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_open_software_update() -> AppResult<()> {
+    blocking(move || {
+        let opts = crate::core::exec::ExecOpts::default()
+            .with_timeout(std::time::Duration::from_secs(5))
+            .no_check_exit();
+        let res = crate::core::exec::run(
+            "/usr/bin/open",
+            &["x-apple.systempreferences:com.apple.Software-Update-Settings.extension"],
+            opts.clone(),
+        );
+        if res.is_err() || !res.as_ref().unwrap().status.success() {
+            let _ = crate::core::exec::run(
+                "/usr/bin/open",
+                &["/System/Library/PreferencePanes/SoftwareUpdate.prefPane"],
+                crate::core::exec::ExecOpts::default()
+                    .with_timeout(std::time::Duration::from_secs(5)),
+            );
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_open_app(name: String) -> AppResult<()> {
+    let allowed = match name.as_str() {
+        "Docker" | "com.docker.docker" => "Docker",
+        "Xcode" | "com.apple.dt.Xcode" => "Xcode",
+        _ => {
+            return Err(AppError::Forbidden(format!(
+                "App '{name}' cannot be opened directly."
+            )))
+        }
+    };
+    blocking(move || {
+        crate::core::exec::run(
+            "/usr/bin/open",
+            &["-a", allowed],
+            crate::core::exec::ExecOpts::default().with_timeout(std::time::Duration::from_secs(5)),
+        )?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn maclean_quit_app(app: AppHandle, name: String) -> AppResult<bool> {
+    let allowed = match name.as_str() {
+        "Google Chrome" | "Visual Studio Code" | "Antigravity IDE" | "Xcode" => name,
+        _ => {
+            return Err(AppError::Forbidden(format!(
+                "App '{name}' cannot be quit via Mac Clean."
+            )))
+        }
+    };
+    blocking(move || {
+        confirm_action(
+            &app,
+            &format!("Quit {allowed}?"),
+            "Save any open work before quitting. Stackroost will request a graceful application exit.",
+            "Quit Application",
+            false,
+        )?;
+        let script = format!("tell application \"{allowed}\" to quit");
+        let _ = crate::core::exec::run(
+            "/usr/bin/osascript",
+            &["-e", &script],
+            crate::core::exec::ExecOpts::default().with_timeout(std::time::Duration::from_secs(5)),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let still_running = crate::services::maclean::tools::app_running(&allowed);
+        Ok(!still_running)
     })
     .await
 }

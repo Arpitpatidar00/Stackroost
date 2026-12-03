@@ -5,7 +5,7 @@
 // (commands::maclean::maclean_clean_projects).
 
 use super::clean;
-use super::measure;
+use super::index::{dir_bytes_or_walk, StorageIndex};
 use super::store::Rules;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -75,6 +75,55 @@ const STACKS: &[Stack] = &[
             (".tox", "tox"),
         ],
     },
+    Stack {
+        name: "Go",
+        markers: &["go.mod"],
+        artifacts: &[("bin", "go build")],
+    },
+    Stack {
+        name: "SwiftPM",
+        markers: &["Package.swift"],
+        artifacts: &[(".build", "swift build")],
+    },
+    Stack {
+        name: "CMake",
+        markers: &["CMakeLists.txt"],
+        artifacts: &[
+            ("build", "cmake --build build"),
+            ("cmake-build-debug", "cmake build"),
+            ("cmake-build-release", "cmake build"),
+        ],
+    },
+    Stack {
+        name: "Terraform",
+        markers: &["main.tf", "terraform.tf", "versions.tf"],
+        artifacts: &[(".terraform", "terraform init")],
+    },
+    Stack {
+        name: "Elixir",
+        markers: &["mix.exs"],
+        artifacts: &[("_build", "mix compile"), ("deps", "mix deps.get")],
+    },
+    Stack {
+        name: "Maven",
+        markers: &["pom.xml"],
+        artifacts: &[("target", "mvn package")],
+    },
+    Stack {
+        name: "Ruby",
+        markers: &["Gemfile"],
+        artifacts: &[("vendor/bundle", "bundle install")],
+    },
+    Stack {
+        name: "Zig",
+        markers: &["build.zig"],
+        artifacts: &[(".zig-cache", "zig build"), ("zig-out", "zig build")],
+    },
+    Stack {
+        name: ".NET",
+        markers: &[],
+        artifacts: &[("bin", "dotnet build"), ("obj", "dotnet build")],
+    },
 ];
 
 /// Never descended into while looking for projects: artifacts, VCS, and
@@ -97,6 +146,11 @@ const SKIP: &[&str] = &[
     ".dart_tool",
     ".cache",
     "vendor",
+    ".build",
+    "_build",
+    ".terraform",
+    ".zig-cache",
+    "zig-out",
 ];
 
 const MAX_DEPTH: usize = 7;
@@ -127,6 +181,10 @@ pub struct Project {
     /// Newest change to the project's own files (artifacts and .git excluded).
     pub last_active_epoch: u64,
     pub git: bool,
+    #[serde(default)]
+    pub is_dirty: bool,
+    #[serde(default)]
+    pub git_bytes: u64,
     /// The protection rule that covers it, if one does.
     pub protected_by: Option<String>,
     pub artifacts: Vec<Artifact>,
@@ -149,6 +207,40 @@ fn epoch(t: SystemTime) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+fn has_dotnet_project(dir: &Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".csproj") || name.ends_with(".fsproj") {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn check_git_status(dir: &Path) -> (bool, u64) {
+    let git_dir = dir.join(".git");
+    if !git_dir.exists() {
+        return (false, 0);
+    }
+    let is_dirty = crate::core::exec::run(
+        "git",
+        &["status", "--porcelain"],
+        crate::core::exec::ExecOpts::default()
+            .with_cwd(dir.to_path_buf())
+            .with_timeout(std::time::Duration::from_secs(2))
+            .no_check_exit(),
+    )
+    .ok()
+    .map(|out| out.status.success() && !out.stdout_str.trim().is_empty())
+    .unwrap_or(false);
+
+    let git_bytes = crate::services::storage_engines::vscode::dir_size(&git_dir);
+    (is_dirty, git_bytes)
+}
+
 /// Directories that look like projects, outermost first. A project's own
 /// subfolders are searched too: monorepo packages and `android/` are projects.
 fn find_projects(roots: &[PathBuf]) -> Vec<(PathBuf, Vec<&'static Stack>)> {
@@ -158,7 +250,13 @@ fn find_projects(roots: &[PathBuf]) -> Vec<(PathBuf, Vec<&'static Stack>)> {
         }
         let stacks: Vec<&Stack> = STACKS
             .iter()
-            .filter(|s| s.markers.iter().any(|m| dir.join(m).is_file()))
+            .filter(|s| {
+                if s.name == ".NET" {
+                    has_dotnet_project(dir)
+                } else {
+                    s.markers.iter().any(|m| dir.join(m).is_file())
+                }
+            })
             .collect();
         let artifact_names: Vec<&str> = stacks
             .iter()
@@ -240,8 +338,17 @@ fn protected_by(p: &Path, rules: &Rules) -> Option<String> {
         .cloned()
 }
 
-/// Measure every project's artifacts, eight `du`s at a time.
+/// Measure every project's artifacts cleanly via `StorageIndex` (or native walk fallback).
 pub fn scan(home: &Path, rules: &Rules, cancel: &AtomicBool) -> Option<ProjectsReport> {
+    scan_with_index(home, rules, None, cancel)
+}
+
+pub fn scan_with_index(
+    home: &Path,
+    rules: &Rules,
+    index: Option<&StorageIndex>,
+    cancel: &AtomicBool,
+) -> Option<ProjectsReport> {
     let roots = rules.roots(home);
     let found = find_projects(&roots);
     let mut projects: Vec<Project> = found
@@ -268,6 +375,12 @@ pub fn scan(home: &Path, rules: &Rules, cancel: &AtomicBool) -> Option<ProjectsR
                     }
                 }
             }
+            let has_git = dir.join(".git").exists();
+            let (is_dirty, git_bytes) = if has_git {
+                check_git_status(dir)
+            } else {
+                (false, 0)
+            };
             Project {
                 name: dir
                     .file_name()
@@ -276,7 +389,9 @@ pub fn scan(home: &Path, rules: &Rules, cancel: &AtomicBool) -> Option<ProjectsR
                 display: tilde(dir, home),
                 stacks: stacks.iter().map(|s| s.name.to_string()).collect(),
                 last_active_epoch: last_active(dir, &names),
-                git: dir.join(".git").exists(),
+                git: has_git,
+                is_dirty,
+                git_bytes,
                 protected_by: protected_by(dir, rules),
                 artifacts,
                 bytes: 0,
@@ -300,7 +415,7 @@ pub fn scan(home: &Path, rules: &Rules, cancel: &AtomicBool) -> Option<ProjectsR
                         .iter()
                         .map(|&(i, j)| {
                             let p = PathBuf::from(&projects[i].artifacts[j].path);
-                            measure::du(&[p.as_path()], &[], cancel)
+                            dir_bytes_or_walk(index, &[p.as_path()], &[], cancel)
                         })
                         .collect::<Vec<_>>()
                 })
@@ -482,6 +597,8 @@ mod tests {
                     stacks: vec!["Node".into()],
                     last_active_epoch: 1_792_000_000,
                     git: true,
+                    is_dirty: false,
+                    git_bytes: 0,
                     protected_by: None,
                     bytes: 600,
                     artifacts: vec![Artifact {
@@ -499,6 +616,8 @@ mod tests {
                     stacks: vec!["Node".into()],
                     last_active_epoch: 1_792_700_000,
                     git: false,
+                    is_dirty: false,
+                    git_bytes: 0,
                     protected_by: Some("Acme".into()),
                     bytes: 300,
                     artifacts: vec![Artifact {
@@ -586,6 +705,50 @@ mod tests {
             .set_modified(SystemTime::now())
             .unwrap();
         assert_eq!(last_active(&p, &["node_modules"]), 1_600_000_000);
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn discovers_expanded_developer_stacks() {
+        let h = home("expanded_stacks");
+        let d = h.join("Desktop");
+
+        touch(&d.join("gosvc/go.mod"), 10);
+        touch(&d.join("gosvc/bin/server"), 15_000);
+
+        touch(&d.join("swiftcli/Package.swift"), 10);
+        touch(&d.join("swiftcli/.build/release/cli"), 25_000);
+
+        touch(&d.join("elixirapp/mix.exs"), 10);
+        touch(&d.join("elixirapp/_build/prod/lib.beam"), 10_000);
+        touch(&d.join("elixirapp/deps/phoenix/mix.exs"), 10_000);
+
+        touch(&d.join("dotnetapp/App.csproj"), 10);
+        touch(&d.join("dotnetapp/bin/Debug/net8.0/app.dll"), 30_000);
+        touch(
+            &d.join("dotnetapp/obj/Debug/net8.0/app.AssemblyInfo.cs"),
+            5_000,
+        );
+
+        let r = scan(&h, &rules(), &AtomicBool::new(false)).unwrap();
+        let go = r.projects.iter().find(|p| p.name == "gosvc").unwrap();
+        assert!(go.stacks.contains(&"Go".to_string()));
+        assert!(go.artifacts.iter().any(|a| a.name == "bin"));
+
+        let swift = r.projects.iter().find(|p| p.name == "swiftcli").unwrap();
+        assert!(swift.stacks.contains(&"SwiftPM".to_string()));
+        assert!(swift.artifacts.iter().any(|a| a.name == ".build"));
+
+        let elixir = r.projects.iter().find(|p| p.name == "elixirapp").unwrap();
+        assert!(elixir.stacks.contains(&"Elixir".to_string()));
+        assert!(elixir.artifacts.iter().any(|a| a.name == "_build"));
+        assert!(elixir.artifacts.iter().any(|a| a.name == "deps"));
+
+        let dotnet = r.projects.iter().find(|p| p.name == "dotnetapp").unwrap();
+        assert!(dotnet.stacks.contains(&".NET".to_string()));
+        assert!(dotnet.artifacts.iter().any(|a| a.name == "bin"));
+        assert!(dotnet.artifacts.iter().any(|a| a.name == "obj"));
+
         let _ = fs::remove_dir_all(&h);
     }
 }

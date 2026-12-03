@@ -13,6 +13,7 @@ pub mod duplicates;
 pub mod energy;
 pub mod explore;
 pub mod ghost;
+pub mod index;
 pub mod measure;
 pub mod memory;
 pub mod projects;
@@ -20,6 +21,7 @@ pub mod scan;
 pub mod store;
 pub mod tools;
 pub mod trends;
+pub mod uninstaller;
 
 use crate::error::{AppError, AppResult};
 use std::path::PathBuf;
@@ -55,8 +57,15 @@ pub struct MacleanState {
     pub appdata_busy: Mutex<()>,
     /// The latest Apps & AI scan: cleaning only accepts its caches and backups.
     pub last_appdata: Mutex<Option<appdata::AppDataReport>>,
+    /// The latest Uninstaller scan: cleaning only accepts its discovered app paths and artifacts.
+    pub last_uninstaller: Mutex<Option<uninstaller::UninstallerReport>>,
     /// PIDs Energy paused with SIGSTOP — resumable, and all resumed on quit.
     pub paused: Mutex<std::collections::BTreeSet<i32>>,
+    /// Unified APFS-aware disk index populated in background or during scans.
+    pub storage_index: Mutex<Option<std::sync::Arc<index::StorageIndex>>>,
+    pub index_cancel: AtomicBool,
+    pub index_busy: Mutex<()>,
+    pub index_gen: std::sync::atomic::AtomicU64,
 }
 
 impl MacleanState {
@@ -85,9 +94,14 @@ impl MacleanState {
             last_deep_deletable: Mutex::new(Vec::new()),
             last_projects: Mutex::new(None),
             last_appdata: Mutex::new(None),
+            last_uninstaller: Mutex::new(None),
             projects_busy: Mutex::new(()),
             appdata_busy: Mutex::new(()),
             paused: Mutex::new(std::collections::BTreeSet::new()),
+            storage_index: Mutex::new(None),
+            index_cancel: AtomicBool::new(false),
+            index_busy: Mutex::new(()),
+            index_gen: std::sync::atomic::AtomicU64::new(0),
         }
     }
 

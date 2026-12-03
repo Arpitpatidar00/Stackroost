@@ -7,11 +7,15 @@ import {
   duplicateReportSchema,
   energyReportSchema,
   ghostScanReportSchema,
+  indexChildrenPageSchema,
+  indexSummarySchema,
   journalSchema,
+  largeFileEntrySchema,
   memorySchema,
   reportSchema,
   rulesSchema,
   trendsReportSchema,
+  uninstallerReportSchema,
 } from '@/features/maclean/api/maclean.schema';
 import {
   appDataReportSchema,
@@ -296,7 +300,22 @@ export const macleanHandlers = {
     handler: (_args, state) => ({
       records: state.macleanTrends as z.infer<typeof trendsReportSchema>['records'],
       weeklyFreeDeltaBytes: 1073741824,
+      freeDelta24h: -524288000,
+      freeDelta7d: 1073741824,
+      freeDelta30d: -2147483648,
       biggestGrowers: [],
+      topDirectoryGrowers: [
+        {
+          path: '/Users/developer/Projects/stackroost/node_modules',
+          deltaBytes: 850000000,
+          currentBytes: 1420000000,
+        },
+        {
+          path: '/Users/developer/Library/Caches/org.swift.swiftpm',
+          deltaBytes: 420000000,
+          currentBytes: 980000000,
+        },
+      ],
     }),
   },
   [CMD.MACLEAN_DUPLICATES_SCAN]: {
@@ -311,5 +330,422 @@ export const macleanHandlers = {
     mutates: true,
     schema: z.number(),
     handler: () => 0,
+  },
+  [CMD.MACLEAN_INDEX_SCAN]: {
+    schema: indexSummarySchema,
+    handler: (_args, state) => ({
+      generation: 1,
+      indexedAt: 1792435438,
+      durationMs: 380,
+      rootId: 0,
+      homeId: 1,
+      nodeCount: state.scenario === 'empty' ? 1 : 4820,
+      fileCount: state.scenario === 'empty' ? 0 : 4100,
+      dirCount: state.scenario === 'empty' ? 1 : 720,
+      totalCapacityBytes: 245107195904,
+      usedBytes: 224444084224,
+      freeBytes: 20663111680,
+      purgeableBytes: 12000000000,
+      snapshotCount: 1,
+      indexedAllocatedBytes: state.scenario === 'empty' ? 0 : 178000000000,
+      indexedApparentBytes: state.scenario === 'empty' ? 0 : 184000000000,
+      datalessBytes: 2500000000,
+      compressedFiles: 84,
+      hardlinkSavedBytes: 3100000000,
+      systemVolumesBytes: 26000000000,
+      unindexedOtherBytes: state.scenario === 'empty' ? 198444084224 : 20444084224,
+      categories:
+        state.scenario === 'empty'
+          ? []
+          : [
+              {
+                category: 'projects',
+                id: 'projects',
+                label: 'Projects & Code',
+                allocatedBytes: 62000000000,
+                apparentBytes: 65000000000,
+                datalessBytes: 0,
+                cleanableBytes: 18500000000,
+                itemCount: 1400,
+              },
+              {
+                category: 'library_caches',
+                id: 'library_caches',
+                label: 'Library Caches & Logs',
+                allocatedBytes: 24000000000,
+                apparentBytes: 24000000000,
+                datalessBytes: 0,
+                cleanableBytes: 24000000000,
+                itemCount: 820,
+              },
+            ],
+      lockedPaths:
+        state.scenario === 'locked'
+          ? [{ path: '/Users/dev/Library/Mail', reason: 'full_disk_access' }]
+          : [],
+      hasFullDiskAccess: state.scenario !== 'locked',
+      partial: false,
+    }),
+  },
+  [CMD.MACLEAN_INDEX_CANCEL]: {
+    handler: () => undefined,
+  },
+  [CMD.MACLEAN_INDEX_SUMMARY]: {
+    schema: indexSummarySchema.nullable(),
+    handler: (_args, state) => {
+      if (state.scenario === 'empty') {
+        return null;
+      }
+      return {
+        generation: 1,
+        indexedAt: 1792435438,
+        durationMs: 380,
+        rootId: 0,
+        homeId: 1,
+        nodeCount: 4820,
+        fileCount: 4100,
+        dirCount: 720,
+        totalCapacityBytes: 245107195904,
+        usedBytes: 224444084224,
+        freeBytes: 20663111680,
+        purgeableBytes: 12000000000,
+        snapshotCount: 1,
+        indexedAllocatedBytes: 178000000000,
+        indexedApparentBytes: 184000000000,
+        datalessBytes: 2500000000,
+        compressedFiles: 84,
+        hardlinkSavedBytes: 3100000000,
+        systemVolumesBytes: 26000000000,
+        unindexedOtherBytes: 20444084224,
+        categories: [
+          {
+            category: 'projects',
+            id: 'projects',
+            label: 'Projects & Code',
+            allocatedBytes: 62000000000,
+            apparentBytes: 65000000000,
+            datalessBytes: 0,
+            cleanableBytes: 18500000000,
+            itemCount: 1400,
+          },
+        ],
+        lockedPaths:
+          state.scenario === 'locked'
+            ? [{ path: '/Users/dev/Library/Mail', reason: 'full_disk_access' }]
+            : [],
+        hasFullDiskAccess: state.scenario !== 'locked',
+        partial: false,
+      };
+    },
+  },
+  [CMD.MACLEAN_INDEX_CHILDREN]: {
+    schema: indexChildrenPageSchema,
+    handler: (args, state) => {
+      const nodeId = typeof args.nodeId === 'number' ? args.nodeId : 1;
+      const offset = typeof args.offset === 'number' ? args.offset : 0;
+      const limit = typeof args.limit === 'number' ? args.limit : 100;
+      const sort = typeof args.sort === 'string' ? args.sort : 'allocated_desc';
+      const parentName =
+        nodeId === 0
+          ? '/'
+          : nodeId === 1
+            ? 'dev'
+            : nodeId === 10
+              ? 'Projects'
+              : nodeId === 100
+                ? 'Stackroost'
+                : `node-${nodeId}`;
+      const parentPath =
+        nodeId === 0
+          ? '/'
+          : nodeId === 1
+            ? '/Users/dev'
+            : nodeId === 10
+              ? '/Users/dev/Projects'
+              : nodeId === 100
+                ? '/Users/dev/Projects/Stackroost'
+                : `/Users/dev/${parentName}`;
+      const parent = {
+        id: nodeId,
+        parentId: nodeId === 0 ? null : nodeId === 1 ? 0 : nodeId === 10 ? 1 : 10,
+        name: parentName,
+        path: parentPath,
+        kind: 'dir' as const,
+        category: 'other' as const,
+        safety: 'personal' as const,
+        ruleId: null,
+        allocatedBytes: 120000000000,
+        apparentBytes: 124000000000,
+        exclusiveBytes: 117000000000,
+        sharedBytes: 3000000000,
+        datalessBytes: 0,
+        itemCount: 4800,
+        mtime: 1792435000,
+        atime: 1792435000,
+        compressed: false,
+        dataless: false,
+        sparse: false,
+        protected: false,
+        hardlinked: false,
+        hasChildren: state.scenario !== 'empty',
+      };
+      const allChildren =
+        state.scenario === 'empty'
+          ? []
+          : nodeId === 10
+            ? [
+                {
+                  id: 100,
+                  parentId: 10,
+                  name: 'Stackroost',
+                  path: '/Users/dev/Projects/Stackroost',
+                  kind: 'dir' as const,
+                  category: 'projects' as const,
+                  safety: 'personal' as const,
+                  ruleId: 'projects_folder',
+                  allocatedBytes: 34000000000,
+                  apparentBytes: 35000000000,
+                  exclusiveBytes: 33000000000,
+                  sharedBytes: 1000000000,
+                  datalessBytes: 0,
+                  itemCount: 800,
+                  mtime: 1792434500,
+                  atime: 1792434500,
+                  compressed: false,
+                  dataless: false,
+                  sparse: false,
+                  protected: false,
+                  hardlinked: false,
+                  hasChildren: true,
+                },
+              ]
+            : nodeId === 100
+              ? [
+                  {
+                    id: 1000,
+                    parentId: 100,
+                    name: 'node_modules',
+                    path: '/Users/dev/Projects/Stackroost/node_modules',
+                    kind: 'dir' as const,
+                    category: 'projects' as const,
+                    safety: 'rebuildable' as const,
+                    ruleId: 'node_modules',
+                    allocatedBytes: 18000000000,
+                    apparentBytes: 19000000000,
+                    exclusiveBytes: 18000000000,
+                    sharedBytes: 0,
+                    datalessBytes: 0,
+                    itemCount: 25000,
+                    mtime: 1792434000,
+                    atime: 1792434000,
+                    compressed: false,
+                    dataless: false,
+                    sparse: false,
+                    protected: false,
+                    hardlinked: false,
+                    hasChildren: false,
+                  },
+                ]
+              : [
+                  {
+                    id: 10,
+                    parentId: nodeId,
+                    name: 'Projects',
+                    path: '/Users/dev/Projects',
+                    kind: 'dir' as const,
+                    category: 'projects' as const,
+                    safety: 'personal' as const,
+                    ruleId: 'projects_folder',
+                    allocatedBytes: 62000000000,
+                    apparentBytes: 65000000000,
+                    exclusiveBytes: 60000000000,
+                    sharedBytes: 2000000000,
+                    datalessBytes: 0,
+                    itemCount: 1400,
+                    mtime: 1792434000,
+                    atime: 1792434000,
+                    compressed: false,
+                    dataless: false,
+                    sparse: false,
+                    protected: false,
+                    hardlinked: false,
+                    hasChildren: true,
+                  },
+                  {
+                    id: 11,
+                    parentId: nodeId,
+                    name: 'Library',
+                    path: '/Users/dev/Library',
+                    kind: 'dir' as const,
+                    category: 'library_app_data' as const,
+                    safety: 'personal' as const,
+                    ruleId: 'library_app_data',
+                    allocatedBytes: 42000000000,
+                    apparentBytes: 42000000000,
+                    exclusiveBytes: 41000000000,
+                    sharedBytes: 1000000000,
+                    datalessBytes: 0,
+                    itemCount: 2200,
+                    mtime: 1792433000,
+                    atime: 1792433000,
+                    compressed: false,
+                    dataless: false,
+                    sparse: false,
+                    protected: false,
+                    hardlinked: false,
+                    hasChildren: true,
+                  },
+                ];
+      const sorted = [...allChildren].sort((a, b) =>
+        sort === 'name_asc' ? a.name.localeCompare(b.name) : b.allocatedBytes - a.allocatedBytes,
+      );
+      const sliced = sorted.slice(offset, offset + limit);
+      const breadcrumbs =
+        nodeId === 0
+          ? [{ id: 0, name: '/', path: '/' }]
+          : nodeId === 1
+            ? [
+                { id: 0, name: '/', path: '/' },
+                { id: 1, name: 'dev', path: '/Users/dev' },
+              ]
+            : nodeId === 10
+              ? [
+                  { id: 0, name: '/', path: '/' },
+                  { id: 1, name: 'dev', path: '/Users/dev' },
+                  { id: 10, name: 'Projects', path: '/Users/dev/Projects' },
+                ]
+              : nodeId === 100
+                ? [
+                    { id: 0, name: '/', path: '/' },
+                    { id: 1, name: 'dev', path: '/Users/dev' },
+                    { id: 10, name: 'Projects', path: '/Users/dev/Projects' },
+                    { id: 100, name: 'Stackroost', path: '/Users/dev/Projects/Stackroost' },
+                  ]
+                : [
+                    { id: 0, name: '/', path: '/' },
+                    { id: nodeId, name: parentName, path: parentPath },
+                  ];
+      return {
+        parent,
+        breadcrumbs,
+        children: sliced,
+        totalChildren: sorted.length,
+        offset,
+        limit,
+        hasMore: offset + sliced.length < sorted.length,
+      };
+    },
+  },
+  [CMD.MACLEAN_INDEX_RESOLVE_PATH]: {
+    schema: z.number().nullable(),
+    handler: (args) => {
+      const { path } = (args ?? {}) as { path?: string };
+      if (!path) return null;
+      if (path.includes('node_modules')) return 4;
+      if (path.includes('Caches') || path.includes('swiftpm')) return 5;
+      return 1;
+    },
+  },
+  [CMD.MACLEAN_INDEX_LARGE_FILES]: {
+    schema: z.array(largeFileEntrySchema),
+    handler: () => [
+      {
+        nodeId: 101,
+        name: 'Xcode_16.2.xip',
+        path: '/Users/developer/Downloads/Xcode_16.2.xip',
+        allocatedBytes: 13500000000,
+        apparentBytes: 13500000000,
+        mtime: 1730000000,
+        atime: 1730000000,
+        category: 'downloads' as const,
+        safety: 'personal' as const,
+        dataless: false,
+        compressed: false,
+      },
+      {
+        nodeId: 102,
+        name: 'mistral-7b-instruct.Q4_K_M.gguf',
+        path: '/Users/developer/Library/Application Support/LM Studio/models/mistral-7b-instruct.Q4_K_M.gguf',
+        allocatedBytes: 4370000000,
+        apparentBytes: 4370000000,
+        mtime: 1729000000,
+        atime: 1729000000,
+        category: 'ai_models' as const,
+        safety: 'ai_model' as const,
+        dataless: false,
+        compressed: false,
+      },
+    ],
+  },
+  [CMD.MACLEAN_QUICK_LOOK]: {
+    schema: z.void(),
+    handler: () => undefined,
+  },
+  [CMD.MACLEAN_UNINSTALLER_SCAN]: {
+    schema: uninstallerReportSchema,
+    handler: () => ({
+      apps: [
+        {
+          name: 'Slack',
+          bundleId: 'com.tinyspeck.slackmacgap',
+          appPath: '/Applications/Slack.app',
+          version: '4.36.140',
+          isSystem: false,
+          bundleSizeBytes: 245000000,
+          totalSizeBytes: 1850000000,
+          artifacts: [
+            {
+              path: '/Applications/Slack.app',
+              kind: 'bundle' as const,
+              sizeBytes: 245000000,
+              isSafe: true,
+            },
+            {
+              path: '/Users/developer/Library/Application Support/Slack',
+              kind: 'application_support' as const,
+              sizeBytes: 950000000,
+              isSafe: true,
+            },
+            {
+              path: '/Users/developer/Library/Caches/com.tinyspeck.slackmacgap',
+              kind: 'caches' as const,
+              sizeBytes: 655000000,
+              isSafe: true,
+            },
+          ],
+        },
+      ],
+      totalReclaimableBytes: 1850000000,
+    }),
+  },
+  [CMD.MACLEAN_UNINSTALL_APP]: {
+    schema: z.number(),
+    handler: (args) => {
+      const { artifactPaths } = (args ?? {}) as { artifactPaths?: string[] };
+      return (artifactPaths?.length ?? 1) * 250000000;
+    },
+  },
+  [CMD.MACLEAN_INDEX_TRASH_NODE]: {
+    schema: z.string(),
+    handler: (args) => {
+      const nodeId = typeof args.nodeId === 'number' ? args.nodeId : 0;
+      return `Moved item ${nodeId} to Trash.`;
+    },
+  },
+  [CMD.MACLEAN_EMPTY_TRASH]: {
+    schema: z.string(),
+    handler: () => 'Emptied 12 items from Trash (124000000 bytes).',
+  },
+  [CMD.MACLEAN_OPEN_SOFTWARE_UPDATE]: {
+    schema: z.void(),
+    handler: () => undefined,
+  },
+  [CMD.MACLEAN_OPEN_APP]: {
+    schema: z.void(),
+    handler: () => undefined,
+  },
+  [CMD.MACLEAN_QUIT_APP]: {
+    schema: z.boolean(),
+    handler: () => true,
   },
 } satisfies Record<string, MockEntry>;

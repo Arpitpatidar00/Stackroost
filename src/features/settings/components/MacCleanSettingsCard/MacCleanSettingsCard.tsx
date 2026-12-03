@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/shared/state/hooks';
-import { setMacleanAutoCleanDays, setMacleanLowDiskGb } from '@/shared/state/settingsSlice';
+import {
+  setMacleanAutoCleanDays,
+  setMacleanLowDiskGb,
+  setMacleanGrowthAlertGb,
+} from '@/shared/state/settingsSlice';
 import { SegmentedControl } from '@/shared/ui/SegmentedControl';
 import { Button } from '@/shared/ui/Button';
 import { ErrorPanel } from '@/shared/ui/ErrorPanel';
@@ -114,12 +118,19 @@ const LOW_DISK_OPTIONS = [
   { value: '10', label: '10 GB' },
   { value: '20', label: '20 GB' },
 ];
+const GROWTH_ALERT_OPTIONS = [
+  { value: '0', label: 'Off' },
+  { value: '5', label: '5 GB/h' },
+  { value: '10', label: '10 GB/h' },
+  { value: '20', label: '20 GB/h' },
+];
 
 /** Tray automation: stored in settings.json, read by Rust every tick. */
 const Automation = () => {
   const dispatch = useAppDispatch();
   const days = useAppSelector((s) => s.settings.macleanAutoCleanDays);
   const gb = useAppSelector((s) => s.settings.macleanLowDiskGb);
+  const growthGb = useAppSelector((s) => s.settings.macleanGrowthAlertGb);
   return (
     <div className="divide-y divide-hairline">
       <div className={rowCls}>
@@ -155,6 +166,24 @@ const Automation = () => {
             value={String(gb)}
             options={LOW_DISK_OPTIONS}
             onChange={(v) => dispatch(setMacleanLowDiskGb(Number(v)))}
+            equalWidth
+            className="w-full sm:w-[320px]"
+          />
+        </div>
+      </div>
+      <div className={rowCls}>
+        <div className={copyCls}>
+          <p className="text-sm font-medium text-fg">Rapid growth alert</p>
+          <p className="text-xs text-fg-muted">
+            Notify when any directory expands by more than this amount within a single hour.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center justify-start sm:justify-end">
+          <SegmentedControl
+            ariaLabel="Rapid growth alert"
+            value={String(growthGb)}
+            options={GROWTH_ALERT_OPTIONS}
+            onChange={(v) => dispatch(setMacleanGrowthAlertGb(Number(v)))}
             equalWidth
             className="w-full sm:w-[320px]"
           />

@@ -28,4 +28,30 @@ test.describe('Projects › running dev server', () => {
     await expect(running).toBeVisible();
     await expect(app.toast().any()).toHaveCount(0);
   });
+
+  test('toasts and keeps running when stopping it fails', async ({
+    page,
+    mock,
+    app,
+    consoleGuard,
+  }) => {
+    consoleGuard.allow(/process not responding/);
+    await mock.reset('default');
+    await app.goto('projects');
+    await mock.failNext(CMD.PROJECTS_STOP_PROCESS, {
+      kind: 'io',
+      message: 'process not responding',
+    });
+    const running = page.getByRole('listitem').filter({ hasText: 'Running on localhost:3000' });
+
+    await running.getByRole('button', { name: 'Stop' }).click();
+
+    await expect(
+      app
+        .toast()
+        .withText(/process not responding/)
+        .first(),
+    ).toBeVisible();
+    await expect(running).toBeVisible();
+  });
 });

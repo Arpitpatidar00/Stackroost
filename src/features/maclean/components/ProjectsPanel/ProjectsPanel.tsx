@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FolderSearch, Lock, RotateCw, Trash2 } from 'lucide-react';
+import { FolderSearch, Lock, RotateCw, Search, Trash2 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatBytes } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/Button';
@@ -25,6 +25,8 @@ import { useNow } from '@/shared/lib/useNow';
 
 const BUCKETS = [90, 30, 7];
 
+type ProjectSort = 'size_desc' | 'active_asc' | 'active_desc' | 'name_asc';
+
 /** Every project's rebuildable output — node_modules, .next, target, Pods,
  * .venv… — with when the project was last worked on and what brings it back.
  * Delete what you're not using; `npm install` (or the shown command) restores it. */
@@ -34,6 +36,9 @@ export const ProjectsPanel = () => {
   const reveal = useReveal();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [stack, setStack] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<ProjectSort>('size_desc');
+  const [filterDirty, setFilterDirty] = useState(false);
   const r = scan.data;
   const now = useNow() / 1000;
 
@@ -70,7 +75,31 @@ export const ProjectsPanel = () => {
   }
 
   const stacks = [...new Set(r.projects.flatMap((p) => p.stacks))].sort();
-  const shown = r.projects.filter((p) => !stack || p.stacks.includes(stack));
+  const filtered = r.projects.filter((p) => {
+    if (stack && !p.stacks.includes(stack)) return false;
+    if (filterDirty && !p.isDirty) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      if (!p.name.toLowerCase().includes(q) && !p.display.toLowerCase().includes(q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const shown = [...filtered].sort((a, b) => {
+    switch (sort) {
+      case 'size_desc':
+        return b.bytes - a.bytes;
+      case 'active_asc':
+        return a.lastActiveEpoch - b.lastActiveEpoch;
+      case 'active_desc':
+        return b.lastActiveEpoch - a.lastActiveEpoch;
+      case 'name_asc':
+        return a.name.localeCompare(b.name);
+    }
+  });
+
   const total = selectedBytes(r, selected);
   const deletable = r.totalBytes - r.protectedBytes;
   const protectedRules = [...new Set(r.projects.map((p) => p.protectedBy).filter(Boolean))];
@@ -163,6 +192,54 @@ export const ProjectsPanel = () => {
           )}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-5 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex items-center">
+              <Search
+                className="pointer-events-none absolute left-2 size-3.5 text-fg-subtle"
+                aria-hidden
+              />
+              <input
+                type="search"
+                aria-label="Search projects"
+                placeholder="Search projects…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-7 w-48 rounded-md border border-hairline bg-card pr-2 pl-7 text-xs text-fg placeholder:text-fg-subtle focus:border-primary focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setFilterDirty((d) => !d)}
+              aria-pressed={filterDirty}
+              className={cn(
+                'cursor-pointer rounded-full px-2.5 py-1 transition-colors',
+                filterDirty
+                  ? 'bg-amber-soft text-amber-text font-medium'
+                  : 'text-fg-subtle hover:text-fg',
+              )}
+            >
+              Dirty tree only
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="projects-sort" className="text-fg-subtle">
+              Sort:
+            </label>
+            <select
+              id="projects-sort"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as ProjectSort)}
+              className="h-7 cursor-pointer rounded-md border border-hairline bg-card px-2 text-xs text-fg focus:border-primary focus:outline-none"
+            >
+              <option value="size_desc">Largest artifacts</option>
+              <option value="active_desc">Recently touched</option>
+              <option value="active_asc">Oldest untouched</option>
+              <option value="name_asc">Name (A–Z)</option>
+            </select>
+          </div>
+        </div>
+
         {shown.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-fg-muted">
             No build output found in {r.roots.join(', ')}. Add more project folders in Settings →
@@ -211,6 +288,22 @@ export const ProjectsPanel = () => {
                             ? `worked on ${idleLabel(p.lastActiveEpoch, now)}`
                             : `last touched ${idleLabel(p.lastActiveEpoch, now)}`}
                         </span>
+                        {p.isDirty && (
+                          <span
+                            className="bg-amber-soft text-amber-text rounded px-1.5 py-0.5 text-[11px] font-medium"
+                            title="Git working tree has uncommitted modifications"
+                          >
+                            Uncommitted changes
+                          </span>
+                        )}
+                        {p.gitBytes != null && p.gitBytes > 500_000_000 && (
+                          <span
+                            className="rounded bg-list px-1.5 py-0.5 text-[11px] text-fg-subtle"
+                            title=".git folder footprint"
+                          >
+                            .git {formatBytes(p.gitBytes)}
+                          </span>
+                        )}
                         {locked && (
                           <span className="text-xs text-fg-subtle">
                             · protected by “{p.protectedBy}”

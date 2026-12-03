@@ -28,4 +28,27 @@ test.describe('Domains › uptime monitors', () => {
     await expect(page.getByText('https://stackroost.dev')).toBeVisible();
     await expect(app.toast().any()).toHaveCount(0);
   });
+
+  test('toasts and keeps the monitor when deleting it fails', async ({
+    page,
+    mock,
+    app,
+    consoleGuard,
+  }) => {
+    consoleGuard.allow(/storage write error/);
+    await mock.reset('default');
+    await app.goto('domains');
+    await page.getByRole('button', { name: 'Uptime Monitors' }).click();
+    await mock.failNext(CMD.UPTIME_DELETE_MONITOR, { kind: 'io', message: 'storage write error' });
+
+    await page.getByRole('button', { name: 'Delete monitor' }).click();
+
+    await expect(
+      app
+        .toast()
+        .withText(/storage write error/)
+        .first(),
+    ).toBeVisible();
+    await expect(page.getByText('https://stackroost.dev')).toBeVisible();
+  });
 });

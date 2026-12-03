@@ -3,10 +3,14 @@
 // logs and build output. Cleaning lands in P2 and reuses `paths_of` here, so
 // what is measured is exactly what would be deleted.
 
-use super::measure::{self, du};
+pub mod registry;
+
+use self::registry::SafetyClass;
+use super::index::{dir_bytes_or_walk, StorageIndex};
+use super::measure;
 use super::store::Rules;
 use super::tools;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -40,7 +44,7 @@ pub const ITEM_IDS: [&str; 23] = [
     "old_screenshots",
 ];
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanItem {
     pub id: &'static str,
@@ -54,6 +58,51 @@ pub struct CleanItem {
     pub note: Option<String>,
     /// What exactly is in it: folders or image names, with sizes.
     pub detail: Vec<String>,
+    #[serde(default = "default_safety_class")]
+    pub safety_class: SafetyClass,
+    #[serde(default)]
+    pub rebuild_cost: Option<String>,
+}
+
+fn default_safety_class() -> SafetyClass {
+    SafetyClass::SafeCache
+}
+
+pub fn item_safety_class(id: &str) -> SafetyClass {
+    match id {
+        "chrome" | "logs" | "docker_installer" | "old_installers" | "docker_cache" => {
+            SafetyClass::SafeCache
+        }
+        "old_screenshots" => SafetyClass::Personal,
+        "docker_images" | "simulators" | "xcode_devices" | "android_images" => {
+            SafetyClass::ContainerVm
+        }
+        _ => SafetyClass::Rebuildable,
+    }
+}
+
+pub fn item_rebuild_cost(id: &str, bytes: u64) -> Option<String> {
+    match id {
+        "chrome" | "logs" | "docker_installer" | "old_installers" => {
+            Some("Zero rebuild cost · safe cache".into())
+        }
+        "docker_cache" => {
+            Some("Next docker build will re-download base images / re-run layers".into())
+        }
+        "npm" | "pnpm" | "yarn" | "pip" | "cocoapods" | "pub_cache" | "flutter" => Some(format!(
+            "Next install will re-download packages from registry ({})",
+            crate::services::maclean::disk::format_bytes(bytes)
+        )),
+        "next" | "xcode" | "gradle" => {
+            Some("Next compilation will rebuild build artifacts from source".into())
+        }
+        "docker_images" => Some("Next container launch may need to pull images again".into()),
+        "simulators" | "xcode_devices" | "android_images" => {
+            Some("Next emulation test will re-create runtimes".into())
+        }
+        "old_screenshots" => Some("Personal media · moved to Trash (put back available)".into()),
+        _ => None,
+    }
 }
 
 /// Everything item measurement needs, resolved once per scan.
@@ -63,6 +112,7 @@ pub struct Env<'a> {
     pub rules: &'a Rules,
     pub now: SystemTime,
     pub cancel: &'a AtomicBool,
+    pub index: Option<&'a StorageIndex>,
 }
 
 impl Env<'_> {
@@ -137,7 +187,7 @@ fn label_of(id: &str, rules: &Rules) -> String {
         "cocoapods" => "CocoaPods cache".into(),
         "flutter" => "Idle Flutter builds (build/)".into(),
         "xcode_devices" => "Old iOS DeviceSupport".into(),
-        "android_images" => "Unused Android system images".into(),
+        "android_images" => "Unreferenced Android system images".into(),
         "pub_cache" => "Pub cache (report only)".into(),
         "old_installers" => "Old installers in Downloads (> 30d)".into(),
         "old_screenshots" => "Old screenshots & screen recordings (> 30d)".into(),
@@ -317,12 +367,15 @@ pub fn idle_next_dirs(env: &Env) -> Vec<PathBuf> {
 // --- the catalog ----------------------------------------------------------------
 
 pub fn screenshot_dir(home: &Path) -> PathBuf {
-    if let Ok(out) = std::process::Command::new("defaults")
-        .args(["read", "com.apple.screencapture", "location"])
-        .output()
-    {
+    if let Ok(out) = crate::core::exec::run(
+        "/usr/bin/defaults",
+        &["read", "com.apple.screencapture", "location"],
+        crate::core::exec::ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .no_check_exit(),
+    ) {
         if out.status.success() {
-            let loc = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let loc = out.stdout_str.trim().to_string();
             let p = PathBuf::from(&loc);
             if p.exists() {
                 return p;
@@ -332,7 +385,118 @@ pub fn screenshot_dir(home: &Path) -> PathBuf {
     home.join("Desktop")
 }
 
-pub fn find_old_files<F: Fn(&str) -> bool>(
+/// Inspect a `.zip` file's central directory (without extracting) to see if
+/// it contains a top-level `<Name>.app/` macOS application bundle.
+/// Fail-closed: unreadable, truncated, or malformed zips return `false`.
+pub fn zip_contains_top_level_app(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(file_len) = file.metadata().map(|m| m.len()) else {
+        return false;
+    };
+    if file_len < 22 {
+        return false;
+    }
+
+    let tail_len = file_len.min(65_557) as usize;
+    if file
+        .seek(SeekFrom::Start(file_len - tail_len as u64))
+        .is_err()
+    {
+        return false;
+    }
+    let mut tail = vec![0u8; tail_len];
+    if file.read_exact(&mut tail).is_err() {
+        return false;
+    }
+
+    // Locate End of Central Directory (0x06054b50) backwards so zip comments work.
+    let eocd_pos = (0..=tail.len() - 22)
+        .rev()
+        .find(|&i| &tail[i..i + 4] == b"PK\x05\x06");
+    let Some(eocd_pos) = eocd_pos else {
+        return false;
+    };
+
+    let u16_le = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+    let u32_le = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    let u64_le = |b: &[u8]| u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+
+    let mut cd_size = u32_le(&tail[eocd_pos + 12..eocd_pos + 16]) as u64;
+    let mut cd_offset = u32_le(&tail[eocd_pos + 16..eocd_pos + 20]) as u64;
+
+    // Handle Zip64 EOCD locator immediately preceding EOCD when 32-bit fields saturate.
+    if (cd_size == u32::MAX as u64 || cd_offset == u32::MAX as u64) && eocd_pos >= 20 {
+        let loc = &tail[eocd_pos - 20..eocd_pos];
+        if &loc[0..4] == b"PK\x06\x07" {
+            let z64_offset = u64_le(&loc[8..16]);
+            if file.seek(SeekFrom::Start(z64_offset)).is_ok() {
+                let mut z64 = [0u8; 56];
+                if file.read_exact(&mut z64).is_ok() && &z64[0..4] == b"PK\x06\x06" {
+                    cd_size = u64_le(&z64[40..48]);
+                    cd_offset = u64_le(&z64[48..56]);
+                }
+            }
+        }
+    }
+
+    // Cap central-directory read to 64 MiB and check bounds.
+    if cd_size == 0 || cd_size > 64 * 1024 * 1024 || cd_offset.saturating_add(cd_size) > file_len {
+        return false;
+    }
+    if file.seek(SeekFrom::Start(cd_offset)).is_err() {
+        return false;
+    }
+    let mut cd = vec![0u8; cd_size as usize];
+    if file.read_exact(&mut cd).is_err() {
+        return false;
+    }
+
+    let mut pos = 0usize;
+    while pos + 46 <= cd.len() {
+        if &cd[pos..pos + 4] != b"PK\x01\x02" {
+            break;
+        }
+        let name_len = u16_le(&cd[pos + 28..pos + 30]) as usize;
+        let extra_len = u16_le(&cd[pos + 30..pos + 32]) as usize;
+        let comment_len = u16_le(&cd[pos + 32..pos + 34]) as usize;
+        let next = pos + 46 + name_len + extra_len + comment_len;
+        if next > cd.len() {
+            break;
+        }
+        let name = String::from_utf8_lossy(&cd[pos + 46..pos + 46 + name_len]);
+        let clean = name.trim_start_matches("./");
+        if let Some((top, _)) = clean.split_once('/') {
+            if !top.is_empty()
+                && !top.starts_with('.')
+                && top != "__MACOSX"
+                && top.to_ascii_lowercase().ends_with(".app")
+            {
+                return true;
+            }
+        }
+        pos = next;
+    }
+    false
+}
+
+/// Only `.dmg`, `.pkg`, `.mpkg`, or `.zip` archives holding a top-level `.app/`.
+pub fn is_installer_file(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("dmg" | "pkg" | "mpkg") => true,
+        Some("zip") => zip_contains_top_level_app(path),
+        _ => false,
+    }
+}
+
+pub fn find_old_files<F: Fn(&Path) -> bool>(
     dir: &Path,
     age_days: u32,
     now: SystemTime,
@@ -342,22 +506,121 @@ pub fn find_old_files<F: Fn(&str) -> bool>(
     let Ok(entries) = std::fs::read_dir(dir) else {
         return files;
     };
-    let cutoff = now - Duration::from_secs(u64::from(age_days) * 86_400);
+    let Some(cutoff) = now.checked_sub(Duration::from_secs(u64::from(age_days) * 86_400)) else {
+        return files;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_file() {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if matcher(name) {
-                    if let Ok(m) = entry.metadata() {
-                        if m.modified().is_ok_and(|t| t < cutoff) {
-                            files.push(path);
-                        }
+        if path.is_file() && matcher(&path) {
+            if let Ok(m) = entry.metadata() {
+                if m.modified().is_ok_and(|t| t < cutoff) {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+pub fn old_installer_files(env: &Env) -> Vec<PathBuf> {
+    find_old_files(&env.h("Downloads"), 30, env.now, is_installer_file)
+}
+
+pub fn old_screenshot_files(env: &Env) -> Vec<PathBuf> {
+    let sdir = screenshot_dir(&env.home);
+    find_old_files(&sdir, 30, env.now, |path| {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| {
+                name.starts_with("Screenshot") || name.starts_with("Screen Recording")
+            })
+    })
+}
+
+/// Normalized `system-images/<api>/<tag>/<abi>` references from `~/.android/avd/*.avd/config.ini`.
+pub fn referenced_android_sysdirs(home: &Path) -> std::collections::BTreeSet<String> {
+    let mut refs = std::collections::BTreeSet::new();
+    let avd_root = home.join(".android/avd");
+    let Ok(entries) = std::fs::read_dir(&avd_root) else {
+        return refs;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_dir() || p.extension().and_then(|e| e.to_str()) != Some("avd") {
+            continue;
+        }
+        let Ok(ini) = std::fs::read_to_string(p.join("config.ini")) else {
+            continue;
+        };
+        for line in ini.lines() {
+            let line = line.trim();
+            if let Some((key, val)) = line.split_once('=') {
+                if key.trim().starts_with("image.sysdir.") {
+                    let norm = val.trim().replace('\\', "/");
+                    let norm = norm.trim_matches('/');
+                    let norm = norm.strip_prefix("system-images/").unwrap_or(norm);
+                    if !norm.is_empty() {
+                        refs.insert(norm.to_string());
                     }
                 }
             }
         }
     }
-    files
+    refs
+}
+
+pub struct AndroidImages {
+    pub unused: Vec<PathBuf>,
+    pub kept: Vec<String>,
+}
+
+/// Inspect `~/Library/Android/sdk/system-images/<api>/<tag>/<abi>` against AVD configs.
+pub fn scan_android_images(env: &Env) -> AndroidImages {
+    let referenced = referenced_android_sysdirs(&env.home);
+    let base = env.h("Library/Android/sdk/system-images");
+    let mut unused = Vec::new();
+    let mut kept = Vec::new();
+
+    let Ok(apis) = std::fs::read_dir(&base) else {
+        return AndroidImages { unused, kept };
+    };
+    for api in apis.flatten() {
+        let api_path = api.path();
+        if !api_path.is_dir() {
+            continue;
+        }
+        let api_name = api.file_name().to_string_lossy().into_owned();
+        let Ok(tags) = std::fs::read_dir(&api_path) else {
+            continue;
+        };
+        for tag in tags.flatten() {
+            let tag_path = tag.path();
+            if !tag_path.is_dir() {
+                continue;
+            }
+            let tag_name = tag.file_name().to_string_lossy().into_owned();
+            let Ok(abis) = std::fs::read_dir(&tag_path) else {
+                continue;
+            };
+            for abi in abis.flatten() {
+                let abi_path = abi.path();
+                if !abi_path.is_dir() {
+                    continue;
+                }
+                let abi_name = abi.file_name().to_string_lossy().into_owned();
+                let rel = format!("{api_name}/{tag_name}/{abi_name}");
+                if referenced.contains(&rel) {
+                    kept.push(rel);
+                } else {
+                    unused.push(abi_path);
+                }
+            }
+        }
+    }
+    unused.sort();
+    kept.sort();
+    AndroidImages { unused, kept }
 }
 
 pub fn old_xcode_devices(env: &Env) -> Vec<PathBuf> {
@@ -476,6 +739,20 @@ pub fn brew_bin(env: &Env) -> Option<PathBuf> {
         .filter(|p| p.is_file())
 }
 
+fn measure_list_entries(paths: &[PathBuf], env: &Env, detail: &mut Vec<String>) -> Option<u64> {
+    let mut total = 0;
+    for p in paths {
+        let b = dir_bytes_or_walk(env.index, &[p.as_path()], &[], env.cancel)?;
+        detail.push(format!(
+            "{} · {}",
+            env.tilde(p),
+            crate::doctor::vscode::fmt_mb(b)
+        ));
+        total += b;
+    }
+    Some(total)
+}
+
 /// Measure one item. `None` = cancelled.
 pub fn measure_item(id: &'static str, env: &Env, docker: &DockerUsage) -> Option<CleanItem> {
     let brew_bin = brew_bin(env);
@@ -483,7 +760,7 @@ pub fn measure_item(id: &'static str, env: &Env, docker: &DockerUsage) -> Option
     let mut note = None;
     let bytes = if let Some(paths) = paths_of(id, env) {
         let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-        du(&refs, &[], env.cancel)?
+        dir_bytes_or_walk(env.index, &refs, &[], env.cancel)?
     } else {
         match id {
             "logs" => {
@@ -514,123 +791,37 @@ pub fn measure_item(id: &'static str, env: &Env, docker: &DockerUsage) -> Option
                 .as_deref()
                 .and_then(|b| tools::output(b, &["cleanup", "-n", "--prune=all"], TOOL_TIMEOUT))
                 .map_or(0, |o| parse_brew_cleanup(&o)),
-            "next" => {
-                let dirs = idle_next_dirs(env);
-                let mut total = 0;
-                for d in &dirs {
-                    let b = du(&[d], &[], env.cancel)?;
-                    detail.push(format!(
-                        "{} · {}",
-                        env.tilde(d),
-                        crate::doctor::vscode::fmt_mb(b)
-                    ));
-                    total += b;
-                }
-                total
-            }
+            "next" => measure_list_entries(&idle_next_dirs(env), env, &mut detail)?,
             "simulators" => {
-                let mut total = 0;
-                for d in super::explore::unavailable_simulators() {
-                    let b = du(&[&d], &[], env.cancel)?;
-                    detail.push(format!(
-                        "{} · {}",
-                        env.tilde(&d),
-                        crate::doctor::vscode::fmt_mb(b)
-                    ));
-                    total += b;
-                }
-                total
+                measure_list_entries(&super::explore::unavailable_simulators(), env, &mut detail)?
             }
-            "flutter" => {
-                let dirs = idle_flutter_dirs(env);
-                let mut total = 0;
-                for d in &dirs {
-                    let b = du(&[d], &[], env.cancel)?;
-                    detail.push(format!(
-                        "{} · {}",
-                        env.tilde(d),
-                        crate::doctor::vscode::fmt_mb(b)
-                    ));
-                    total += b;
-                }
-                total
-            }
+            "flutter" => measure_list_entries(&idle_flutter_dirs(env), env, &mut detail)?,
             "xcode_devices" => {
-                let dirs = old_xcode_devices(env);
-                let mut total = 0;
-                for d in &dirs {
-                    let b = du(&[d], &[], env.cancel)?;
-                    detail.push(format!(
-                        "{} · {}",
-                        env.tilde(d),
-                        crate::doctor::vscode::fmt_mb(b)
-                    ));
-                    total += b;
-                }
                 note = Some("Keeps the newest 2 device runtimes; older ones are removed.".into());
-                total
+                measure_list_entries(&old_xcode_devices(env), env, &mut detail)?
             }
             "android_images" => {
-                let base = env.h("Library/Android/sdk/system-images");
-                let mut total = 0;
-                if base.is_dir() {
-                    if let Ok(entries) = std::fs::read_dir(&base) {
-                        for entry in entries.flatten() {
-                            let p = entry.path();
-                            if p.is_dir() {
-                                let b = du(&[&p], &[], env.cancel)?;
-                                detail.push(format!(
-                                    "{} · {}",
-                                    env.tilde(&p),
-                                    crate::doctor::vscode::fmt_mb(b)
-                                ));
-                                total += b;
-                            }
-                        }
-                    }
-                }
-                total
+                let scan = scan_android_images(env);
+                note = Some(if scan.kept.is_empty() {
+                    "No AVDs reference these system images.".into()
+                } else {
+                    format!("Kept (used by AVDs): {}", scan.kept.join(", "))
+                });
+                measure_list_entries(&scan.unused, env, &mut detail)?
             }
             "old_installers" => {
-                let files = find_old_files(&env.h("Downloads"), 30, env.now, |name| {
-                    name.ends_with(".dmg") || name.ends_with(".pkg") || name.ends_with(".zip")
-                });
-                let mut total = 0;
-                for f in &files {
-                    let b = du(&[f], &[], env.cancel)?;
-                    detail.push(format!(
-                        "{} · {}",
-                        env.tilde(f),
-                        crate::doctor::vscode::fmt_mb(b)
-                    ));
-                    total += b;
-                }
                 note = Some(
-                    "Installers older than 30 days. Moved to Trash, never permanently deleted."
+                    "Installers (.dmg, .pkg, .mpkg, or .app zips) older than 30 days. Moved to Trash, never permanently deleted."
                         .into(),
                 );
-                total
+                measure_list_entries(&old_installer_files(env), env, &mut detail)?
             }
             "old_screenshots" => {
-                let sdir = screenshot_dir(&env.home);
-                let files = find_old_files(&sdir, 30, env.now, |name| {
-                    name.starts_with("Screenshot") || name.starts_with("Screen Recording")
-                });
-                let mut total = 0;
-                for f in &files {
-                    let b = du(&[f], &[], env.cancel)?;
-                    detail.push(format!(
-                        "{} · {}",
-                        env.tilde(f),
-                        crate::doctor::vscode::fmt_mb(b)
-                    ));
-                    total += b;
-                }
                 note = Some(
                     "Screenshots older than 30 days. Moved to Trash, never permanently deleted."
                         .into(),
                 );
-                total
+                measure_list_entries(&old_screenshot_files(env), env, &mut detail)?
             }
             _ => 0,
         }
@@ -639,6 +830,8 @@ pub fn measure_item(id: &'static str, env: &Env, docker: &DockerUsage) -> Option
         note =
             Some("Pruned with `pnpm store prune`: packages your projects still use stay.".into());
     }
+    let sc = item_safety_class(id);
+    let rc = item_rebuild_cost(id, bytes);
     Some(CleanItem {
         id,
         label: label_of(id, env.rules),
@@ -655,6 +848,8 @@ pub fn measure_item(id: &'static str, env: &Env, docker: &DockerUsage) -> Option
         ),
         note,
         detail,
+        safety_class: sc,
+        rebuild_cost: rc,
     })
 }
 
@@ -749,6 +944,7 @@ mod tests {
             rules: &rules,
             now: SystemTime::now(),
             cancel: &cancel,
+            index: None,
         };
         let vs = paths_of("vscode", &env).unwrap();
         assert_eq!(vs.len(), 6);
@@ -771,5 +967,153 @@ mod tests {
         for id in ITEM_IDS {
             assert!(!label_of(id, &rules).is_empty());
         }
+    }
+
+    fn write_test_zip(path: &Path, entries: &[&str]) {
+        use std::io::Write;
+        let mut f = std::fs::File::create(path).unwrap();
+        let mut cd = Vec::new();
+        let mut offset = 0u32;
+        for name in entries {
+            let name_bytes = name.as_bytes();
+            let nlen = name_bytes.len() as u16;
+            // Local file header
+            f.write_all(&0x0403_4b50u32.to_le_bytes()).unwrap();
+            f.write_all(&20u16.to_le_bytes()).unwrap();
+            f.write_all(&0u16.to_le_bytes()).unwrap();
+            f.write_all(&0u16.to_le_bytes()).unwrap();
+            f.write_all(&0u16.to_le_bytes()).unwrap();
+            f.write_all(&0u16.to_le_bytes()).unwrap();
+            f.write_all(&0u32.to_le_bytes()).unwrap();
+            f.write_all(&0u32.to_le_bytes()).unwrap();
+            f.write_all(&0u32.to_le_bytes()).unwrap();
+            f.write_all(&nlen.to_le_bytes()).unwrap();
+            f.write_all(&0u16.to_le_bytes()).unwrap();
+            f.write_all(name_bytes).unwrap();
+            // Central directory header
+            cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&nlen.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&offset.to_le_bytes());
+            cd.extend_from_slice(name_bytes);
+            offset += 30 + name_bytes.len() as u32;
+        }
+        let cd_offset = offset;
+        let cd_size = cd.len() as u32;
+        f.write_all(&cd).unwrap();
+        f.write_all(&0x0605_4b50u32.to_le_bytes()).unwrap();
+        f.write_all(&0u16.to_le_bytes()).unwrap();
+        f.write_all(&0u16.to_le_bytes()).unwrap();
+        f.write_all(&(entries.len() as u16).to_le_bytes()).unwrap();
+        f.write_all(&(entries.len() as u16).to_le_bytes()).unwrap();
+        f.write_all(&cd_size.to_le_bytes()).unwrap();
+        f.write_all(&cd_offset.to_le_bytes()).unwrap();
+        f.write_all(&0u16.to_le_bytes()).unwrap();
+    }
+
+    #[test]
+    fn old_installers_ignores_personal_zips_and_matches_app_zips() {
+        let h = tmp_home("installers");
+        let dl = h.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        std::fs::write(dl.join("Docker.dmg"), vec![1u8; 4096]).unwrap();
+        std::fs::write(dl.join("Node.pkg"), vec![1u8; 4096]).unwrap();
+        std::fs::write(dl.join("Tool.mpkg"), vec![1u8; 4096]).unwrap();
+        write_test_zip(
+            &dl.join("personal-backup.zip"),
+            &["notes/todo.txt", "photos/a.jpg"],
+        );
+        write_test_zip(
+            &dl.join("Raycast.zip"),
+            &["Raycast.app/", "Raycast.app/Contents/Info.plist"],
+        );
+        let rules = Rules::default();
+        let cancel = AtomicBool::new(false);
+        let env = Env {
+            home: h.clone(),
+            brew_prefix: None,
+            rules: &rules,
+            now: SystemTime::now() + Duration::from_secs(45 * 86_400),
+            cancel: &cancel,
+            index: None,
+        };
+        let item = measure_item("old_installers", &env, &DockerUsage::default()).unwrap();
+        let joined = item.detail.join("\n");
+        assert!(joined.contains("Docker.dmg"), "{joined}");
+        assert!(joined.contains("Node.pkg"), "{joined}");
+        assert!(joined.contains("Tool.mpkg"), "{joined}");
+        assert!(joined.contains("Raycast.zip"), "{joined}");
+        assert!(
+            !joined.contains("personal-backup.zip"),
+            "personal zip must never be flagged as installer: {joined}"
+        );
+        let _ = std::fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn android_images_keeps_avd_referenced_images_and_cleans_only_unreferenced() {
+        let h = tmp_home("android-imgs");
+        let avd = h.join(".android/avd/Pixel_8.avd");
+        std::fs::create_dir_all(&avd).unwrap();
+        std::fs::write(
+            avd.join("config.ini"),
+            "AvdId=Pixel_8\nimage.sysdir.1=system-images/android-34/google_apis/arm64-v8a/\n",
+        )
+        .unwrap();
+        let kept = h.join("Library/Android/sdk/system-images/android-34/google_apis/arm64-v8a");
+        let unused_same_api =
+            h.join("Library/Android/sdk/system-images/android-34/google_apis/x86_64");
+        let unused_old = h.join("Library/Android/sdk/system-images/android-33/default/arm64-v8a");
+        for d in [&kept, &unused_same_api, &unused_old] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("system.img"), vec![7u8; 65_536]).unwrap();
+        }
+        let rules = Rules::default();
+        let cancel = AtomicBool::new(false);
+        let env = Env {
+            home: h.clone(),
+            brew_prefix: None,
+            rules: &rules,
+            now: SystemTime::now(),
+            cancel: &cancel,
+            index: None,
+        };
+        let item = measure_item("android_images", &env, &DockerUsage::default()).unwrap();
+        assert_eq!(item.label, "Unreferenced Android system images");
+        let note = item.note.as_deref().unwrap_or("");
+        assert!(note.contains("android-34/google_apis/arm64-v8a"), "{note}");
+        let joined = item.detail.join("\n");
+        assert!(
+            !joined.contains("android-34/google_apis/arm64-v8a"),
+            "{joined}"
+        );
+        assert!(joined.contains("android-34/google_apis/x86_64"), "{joined}");
+        assert!(joined.contains("android-33/default/arm64-v8a"), "{joined}");
+
+        let lock = std::sync::Mutex::new(());
+        crate::services::maclean::clean::clean_item(
+            "android_images",
+            &env,
+            &DockerUsage::default(),
+            &lock,
+        )
+        .unwrap();
+        assert!(kept.exists(), "referenced AVD system image must remain");
+        assert!(!unused_same_api.exists(), "unused ABI must be removed");
+        assert!(!unused_old.exists(), "unused API image must be removed");
+        let _ = std::fs::remove_dir_all(&h);
     }
 }

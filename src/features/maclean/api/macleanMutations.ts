@@ -113,3 +113,38 @@ export function useDeletePath() {
     mutationFn: (path: string) => ipc(CMD.MACLEAN_DELETE_PATH, { path }, z.string()),
   });
 }
+
+export function useEmptyTrash() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => ipc(CMD.MACLEAN_EMPTY_TRASH, undefined, z.string()),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: macleanKeys.report() });
+      void qc.invalidateQueries({ queryKey: macleanKeys.indexSummary() });
+    },
+  });
+}
+
+export function useOpenSoftwareUpdate() {
+  return useMutation({
+    mutationFn: () => ipcVoid(CMD.MACLEAN_OPEN_SOFTWARE_UPDATE),
+    meta: { quiet: true },
+  });
+}
+
+export function useOpenApp() {
+  return useMutation({
+    mutationFn: (name: string) => ipcVoid(CMD.MACLEAN_OPEN_APP, { name }),
+    meta: { quiet: true },
+  });
+}
+
+export function useQuitApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => ipc(CMD.MACLEAN_QUIT_APP, { name }, z.boolean()),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: macleanKeys.report() });
+    },
+  });
+}

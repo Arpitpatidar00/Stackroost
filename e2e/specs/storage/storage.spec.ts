@@ -9,7 +9,7 @@ test.describe('Storage › feature suite', () => {
     await app.goto('storage');
     await storage.expectLoaded();
 
-    await expect(page.getByText(/npm cache|Preboot/i).first()).toBeVisible();
+    await expect(page.getByText(/npm cache|Preboot|Projects/i).first()).toBeVisible();
   });
 
   test('shows ConsentGate when library_scan consent is revoked and grants on click', async ({

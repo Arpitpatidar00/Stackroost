@@ -108,7 +108,10 @@ pub fn command_feature(cmd: &str) -> Option<&'static str> {
         | "maclean_clean_projects"
         | "maclean_clean_appdata"
         | "maclean_ghost_clean"
-        | "maclean_duplicates_delete" => Some("maclean.clean"),
+        | "maclean_duplicates_delete"
+        | "maclean_uninstall_app"
+        | "maclean_index_trash_node"
+        | "maclean_empty_trash" => Some("maclean.clean"),
         _ => None,
     }
 }

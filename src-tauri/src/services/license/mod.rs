@@ -14,19 +14,25 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const API_URL: &str = if cfg!(debug_assertions) {
-    "http://localhost:4000"
-} else {
-    "https://api.stackroost.dev"
+const API_URL: &str = match option_env!("STACKROOST_API_URL") {
+    Some(url) => url,
+    None if cfg!(debug_assertions) => "http://localhost:4000",
+    None => "https://api.stackroost.dev",
 };
-pub const WEBSITE_URL: &str = if cfg!(debug_assertions) {
-    "http://localhost:3000"
-} else {
-    "https://stackroost.dev"
+pub const WEBSITE_URL: &str = match option_env!("STACKROOST_WEBSITE_URL") {
+    Some(url) => url,
+    None if cfg!(debug_assertions) => "http://localhost:3000",
+    None => "https://stackroost.dev",
 };
-/// shortcut: one embedded key; must match the backend's LICENSE_SIGNING_PUBLIC_KEY,
-/// so replace it here if production gets its own keypair.
-const PUBLIC_KEY: &str = "lqv3B6XJ5TYHqJvG0vmLyRv8ygVeXcrbKfNuVokVCkE";
+/// Raw Ed25519 public key (base64url) of the PRODUCTION backend's
+/// LICENSE_SIGNING_PUBLIC_KEY. Release builds always embed exactly this.
+const RELEASE_PUBLIC_KEY: &str = "lqv3B6XJ5TYHqJvG0vmLyRv8ygVeXcrbKfNuVokVCkE";
+/// Debug builds may verify a local backend's dev key instead, set at compile time:
+/// `STACKROOST_LICENSE_PUBLIC_KEY=<raw b64url> npm start`. Never honoured in release.
+const PUBLIC_KEY: &str = match option_env!("STACKROOST_LICENSE_PUBLIC_KEY") {
+    Some(key) if cfg!(debug_assertions) => key,
+    _ => RELEASE_PUBLIC_KEY,
+};
 const KEY_ID: &str = "k1";
 const FILE_NAME: &str = "license.json";
 /// Matches nothing, so an empty plan can't read as `module_enabled`'s "corrupt list → all on".
@@ -146,7 +152,8 @@ fn parse_response(body: &str) -> AppResult<Value> {
 }
 
 fn api(path: &str, body: &Value) -> AppResult<Value> {
-    let host = API_URL.split("://").nth(1).unwrap_or(API_URL);
+    let base_url = std::env::var("STACKROOST_API_URL").unwrap_or_else(|_| API_URL.to_string());
+    let host = base_url.split("://").nth(1).unwrap_or(&base_url);
     crate::core::net::check_outbound_allowed(host)?;
     // Body over stdin: the license key must not appear in the process list.
     let out = run(
@@ -161,7 +168,7 @@ fn api(path: &str, body: &Value) -> AppResult<Value> {
             "content-type: application/json",
             "--data-binary",
             "@-",
-            &format!("{API_URL}/v1/licenses/{path}"),
+            &format!("{base_url}/v1/licenses/{path}"),
         ],
         ExecOpts::default()
             .with_timeout(Duration::from_secs(20))
@@ -474,6 +481,39 @@ mod tests {
         assert!(state.allows_module(&s.modules[0]));
         assert_eq!(state.refresh().unwrap().plan, s.plan);
         assert!(!state.deactivate().unwrap().activated);
+    }
+
+    /// End-to-end against a running backend, one step per run so a script can
+    /// change the subscription between steps (scripts/e2e/license-lifecycle.sh):
+    /// LICENSE_DIR=<persistent dir> LICENSE_OP=activate|refresh|deactivate|status
+    /// [LICENSE_KEY=…] cargo test license_live_step -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn license_live_step() {
+        let dir = PathBuf::from(std::env::var("LICENSE_DIR").expect("LICENSE_DIR"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = LicenseState::load(dir);
+        let op = std::env::var("LICENSE_OP").expect("LICENSE_OP");
+        let result = match op.as_str() {
+            "activate" => state.activate(&std::env::var("LICENSE_KEY").expect("LICENSE_KEY")),
+            "refresh" => state.refresh(),
+            "deactivate" => state.deactivate(),
+            "status" => Ok(state.status()),
+            other => panic!("unknown LICENSE_OP {other}"),
+        };
+        let line = match result {
+            Ok(s) => json!({
+                "ok": true,
+                "activated": s.activated,
+                "plan": s.plan,
+                "modules": s.modules,
+                "features": s.features,
+                "allowsKafka": state.allows_module("kafka"),
+                "allowsHomebrew": state.allows_module("homebrew"),
+            }),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }),
+        };
+        println!("LICENSE_RESULT {line}");
     }
 
     mod fixture {

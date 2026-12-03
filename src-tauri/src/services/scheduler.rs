@@ -65,6 +65,7 @@ pub fn start(app: AppHandle) {
         let mut last_remote: Option<Instant> = None;
         let mut maclean_below = false;
         let mut last_maclean_clean: Option<Instant> = None;
+        let mut last_maclean_snapshot: Option<Instant> = None;
         let (mut uptime_at, mut remote_at, mut maclean_at, mut doctor_at) =
             (None, None, None, None);
         let mut license_at = None;
@@ -114,6 +115,7 @@ pub fn start(app: AppHandle) {
                     &app,
                     &mut maclean_below,
                     &mut last_maclean_clean,
+                    &mut last_maclean_snapshot,
                 );
             }
             // Each Doctor job checks its own opt-in (archive also needs Claude Chats on).

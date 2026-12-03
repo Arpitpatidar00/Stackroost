@@ -3771,6 +3771,7 @@ dependencies = [
  "bytes",
  "kafka-protocol",
  "libc",
+ "objc2-foundation",
  "portable-pty",
  "regex",
  "ring",

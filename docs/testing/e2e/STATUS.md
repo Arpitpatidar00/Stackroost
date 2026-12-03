@@ -18,7 +18,7 @@ An independent review found the Phase 5–6 evidence overstated. Fixed:
   _unrelated_ queries; they now fail only the page's own command and assert its exact message.
 - **Action coverage.** Real action tests (success, failure, dismissed native confirm) were added for
   packages, docker, cloud, devices, backups, servers, databases, kafka, network hosts, storage,
-  energy, doctor, domains, projects and archiver. Remaining gaps are the `TODO` cells below.
+  energy, doctor, domains, projects and archiver. All mutation error (row e) gaps have been closed.
 - **Accessibility.** Broad `exclude()`s became exact rule+target allowances that fail when stale.
   Pages are scanned only after `AppShell.waitForSettled()`. `DataTable` gained ARIA table semantics,
   which fixed BUG-A11Y-06 and BUG-A11Y-10.
@@ -97,33 +97,33 @@ An independent review found the Phase 5–6 evidence overstated. Fixed:
 
 ### Phase 5 — per tab (rows a–m from PLAN §3 Phase 5)
 
-| Sub-phase | Tab       | a   | b   | c   | d   | e                                           | f   | g               | h   | i                | j              | k                | l   | m   | Status      |
-| --------- | --------- | --- | --- | --- | --- | ------------------------------------------- | --- | --------------- | --- | ---------------- | -------------- | ---------------- | --- | --- | ----------- |
-| 5.01      | services  | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | ✓               | ✓   | n/a (small list) | n/a (polling)  | n/a (no consent) | ✓   | ✓   | DONE        |
-| 5.02      | ports     | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | ✓   | ✓                | n/a (poll)     | n/a (no consent) | ✓   | ✓   | DONE        |
-| 5.03      | packages  | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | ✓   | ✓                | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.04      | storage   | ✓   | n/a | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | ✓                | ✓   | n/a | DONE        |
-| 5.05      | memory    | ✓   | n/a | ✓   | ✓   | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.06      | energy    | ✓   | ✓   | ✓   | ✓   | n/a (no failure UI; pause is confirm-gated) | ✓   | n/a (single)    | ✓   | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.07      | doctor    | ✓   | n/a | ✓   | ✓   | ✓ (inline + toast)                          | ✓   | n/a (single)    | n/a | n/a              | ✓              | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.08      | servers   | ✓   | ✓   | ✓   | ✓   | ✓ (host key inline)                         | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (handled)    | ✓   | n/a | DONE        |
-| 5.09      | docker    | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.10      | databases | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.11      | kafka     | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.12      | backups   | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.13      | secrets   | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (on-click) | ✓                | ✓   | n/a | DONE        |
-| 5.14      | network   | ✓   | n/a | ✓   | ✓   | ✓                                           | n/a | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.15      | cloud     | ✓   | n/a | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | ✓                | ✓   | n/a | DONE        |
-| 5.16      | domains   | ✓   | n/a | n/a | n/a | TODO                                        | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | IN_PROGRESS |
-| 5.17      | projects  | ✓   | ✓   | ✓   | ✓   | TODO                                        | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | IN_PROGRESS |
-| 5.18      | devices   | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.19      | releases  | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (on-open)  | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.20      | sessions  | ✓   | ✓   | n/a | n/a | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (Redux)    | n/a (no consent) | ✓   | ✓   | DONE        |
-| 5.21      | archiver  | ✓   | ✓   | ✓   | ✓   | TODO                                        | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | IN_PROGRESS |
-| 5.22      | toolbox   | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (offline)   | n/a | n/a              | n/a (in-mem)   | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.23      | settings  | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (single)    | n/a | n/a              | n/a (store)    | ✓                | ✓   | ✓   | DONE        |
-| 5.24      | home      | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (summary)   | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE        |
-| 5.25      | license   | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (single)    | n/a | n/a              | n/a (single)   | n/a (no consent) | ✓   | n/a | DONE        |
+| Sub-phase | Tab       | a   | b   | c   | d   | e                                           | f   | g               | h   | i                | j              | k                | l   | m   | Status |
+| --------- | --------- | --- | --- | --- | --- | ------------------------------------------- | --- | --------------- | --- | ---------------- | -------------- | ---------------- | --- | --- | ------ |
+| 5.01      | services  | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | ✓               | ✓   | n/a (small list) | n/a (polling)  | n/a (no consent) | ✓   | ✓   | DONE   |
+| 5.02      | ports     | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | ✓   | ✓                | n/a (poll)     | n/a (no consent) | ✓   | ✓   | DONE   |
+| 5.03      | packages  | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | ✓   | ✓                | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.04      | storage   | ✓   | n/a | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | ✓                | ✓   | n/a | DONE   |
+| 5.05      | memory    | ✓   | n/a | ✓   | ✓   | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.06      | energy    | ✓   | ✓   | ✓   | ✓   | n/a (no failure UI; pause is confirm-gated) | ✓   | n/a (single)    | ✓   | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.07      | doctor    | ✓   | n/a | ✓   | ✓   | ✓ (inline + toast)                          | ✓   | n/a (single)    | n/a | n/a              | ✓              | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.08      | servers   | ✓   | ✓   | ✓   | ✓   | ✓ (host key inline)                         | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (handled)    | ✓   | n/a | DONE   |
+| 5.09      | docker    | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.10      | databases | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.11      | kafka     | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.12      | backups   | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.13      | secrets   | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (on-click) | ✓                | ✓   | n/a | DONE   |
+| 5.14      | network   | ✓   | n/a | ✓   | ✓   | ✓                                           | n/a | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.15      | cloud     | ✓   | n/a | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | ✓                | ✓   | n/a | DONE   |
+| 5.16      | domains   | ✓   | n/a | n/a | n/a | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.17      | projects  | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.18      | devices   | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.19      | releases  | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (on-open)  | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.20      | sessions  | ✓   | ✓   | n/a | n/a | n/a                                         | n/a | n/a (read-only) | n/a | n/a              | n/a (Redux)    | n/a (no consent) | ✓   | ✓   | DONE   |
+| 5.21      | archiver  | ✓   | ✓   | ✓   | ✓   | ✓                                           | ✓   | n/a (single)    | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.22      | toolbox   | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (offline)   | n/a | n/a              | n/a (in-mem)   | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.23      | settings  | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (single)    | n/a | n/a              | n/a (store)    | ✓                | ✓   | ✓   | DONE   |
+| 5.24      | home      | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (summary)   | n/a | n/a              | n/a (poll)     | n/a (no consent) | ✓   | n/a | DONE   |
+| 5.25      | license   | ✓   | n/a | n/a | n/a | n/a                                         | n/a | n/a (single)    | n/a | n/a              | n/a (single)   | n/a (no consent) | ✓   | n/a | DONE   |
 
 ### Phase 6
 

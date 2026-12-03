@@ -3,8 +3,9 @@
 // interrupt wakeups, CPU time, and disk writes.
 // Unplugged suggestions are strictly honest (no fake battery time saved).
 
+use crate::core::exec::{self, ExecOpts};
 use serde::{Deserialize, Serialize};
-use std::process::Command;
+use std::time::Duration;
 
 #[repr(C)]
 #[derive(Default, Debug, Clone, Copy)]
@@ -111,12 +112,16 @@ pub fn parse_pmset_batt(text: &str) -> (String, bool, Option<u8>) {
 
 /// Reads current power source via `pmset -g batt`.
 pub fn read_power_source() -> (String, bool, Option<u8>) {
-    let out = Command::new("pmset").args(["-g", "batt"]).output();
-    let Ok(out) = out else {
+    let Ok(out) = exec::run(
+        "/usr/bin/pmset",
+        &["-g", "batt"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .no_check_exit(),
+    ) else {
         return ("ac".to_string(), false, None);
     };
-    let text = String::from_utf8_lossy(&out.stdout);
-    parse_pmset_batt(&text)
+    parse_pmset_batt(&out.stdout_str)
 }
 
 fn classify_process_category(comm: &str) -> &'static str {
@@ -157,11 +162,15 @@ pub fn sample_energy_report() -> EnergyReport {
     let mut processes = Vec::new();
 
     // Query user processes via ps
-    if let Ok(out) = Command::new("ps")
-        .args(["-A", "-o", "pid,uid,comm"])
-        .output()
-    {
-        let text = String::from_utf8_lossy(&out.stdout);
+    if let Ok(out) = exec::run(
+        "/bin/ps",
+        &["-A", "-o", "pid,uid,comm"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .with_max_out(4 * 1024 * 1024)
+            .no_check_exit(),
+    ) {
+        let text = out.stdout_str;
         for line in text.lines().skip(1) {
             let mut parts = line.split_whitespace();
             let Some(pid_str) = parts.next() else {

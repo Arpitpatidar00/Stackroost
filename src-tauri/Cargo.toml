@@ -44,5 +44,6 @@ rustls-platform-verifier = "0.7"
 ring = "0.17"
 base64 = "0.22"
 bytes = "1"
+objc2-foundation = { version = "0.3.2", features = ["NSURL", "NSString", "NSArray", "NSDictionary", "NSError", "NSValue", "NSFileManager"] }
 
 # ponytail: notification plugin + nix land in P5/P7 as needed — not pre-added.

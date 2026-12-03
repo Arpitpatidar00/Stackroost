@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { ipc, CMD } from '@/shared/tauri';
 import { macleanKeys } from './keys';
-import { cleanResultSchema } from './maclean.schema';
+import { cleanResultSchema, uninstallerReportSchema } from './maclean.schema';
 import { appDataReportSchema, projectsReportSchema } from './storageTools.schema';
 
 /** Projects and their build output. A scan walks the project folders (~10 s
@@ -54,5 +55,26 @@ export function useCleanAppData() {
       void qc.invalidateQueries({ queryKey: macleanKeys.report(), refetchType: 'none' });
     },
     meta: { quiet: true },
+  });
+}
+
+export function useUninstallerScan(enabled: boolean) {
+  return useQuery({
+    queryKey: ['maclean', 'uninstaller'],
+    queryFn: () => ipc(CMD.MACLEAN_UNINSTALLER_SCAN, undefined, uninstallerReportSchema),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useUninstallApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ appPath, artifactPaths }: { appPath: string; artifactPaths: string[] }) =>
+      ipc(CMD.MACLEAN_UNINSTALL_APP, { appPath, artifactPaths }, z.number()),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['maclean', 'uninstaller'] });
+      void qc.invalidateQueries({ queryKey: ['maclean', 'index'] });
+    },
   });
 }

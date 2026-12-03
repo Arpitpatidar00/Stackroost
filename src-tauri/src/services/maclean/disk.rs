@@ -2,11 +2,26 @@
 // pending-update signal (`tmutil listlocalsnapshots /`). Parsers are pure and
 // tested on real captures in fixtures/maclean/.
 
+use crate::core::exec::{self, ExecOpts};
 use serde::Serialize;
-use std::process::Command;
+use std::path::Path;
+use std::time::Duration;
 
 pub const DATA_VOLUME: &str = "/System/Volumes/Data";
 const GB: u64 = 1024 * 1024 * 1024;
+
+pub fn format_bytes(b: u64) -> String {
+    let f = b as f64;
+    if f >= 1e9 {
+        format!("{:.1} GB", f / 1e9)
+    } else if f >= 1e6 {
+        format!("{:.1} MB", f / 1e6)
+    } else if f >= 1e3 {
+        format!("{:.1} KB", f / 1e3)
+    } else {
+        format!("{b} B")
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,8 +50,18 @@ pub fn parse_df(out: &str) -> Option<DiskStats> {
 }
 
 pub fn disk_stats() -> Option<DiskStats> {
-    let out = Command::new("df").args(["-k", DATA_VOLUME]).output().ok()?;
-    parse_df(&String::from_utf8_lossy(&out.stdout))
+    let out = exec::run(
+        "/bin/df",
+        &["-k", DATA_VOLUME],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .no_check_exit(),
+    )
+    .ok()?;
+    out.status
+        .success()
+        .then(|| parse_df(&out.stdout_str))
+        .flatten()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,11 +157,18 @@ pub fn parse_apfs_list(out: &str) -> Vec<Volume> {
 }
 
 pub fn apfs_volumes() -> Vec<Volume> {
-    Command::new("diskutil")
-        .args(["apfs", "list"])
-        .output()
-        .map(|o| parse_apfs_list(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+    exec::run(
+        "/usr/sbin/diskutil",
+        &["apfs", "list"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .with_max_out(4 * 1024 * 1024)
+            .no_check_exit(),
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| parse_apfs_list(&o.stdout_str))
+    .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -157,11 +189,17 @@ pub fn parse_local_snapshots(out: &str) -> LocalSnapshots {
 }
 
 pub fn local_snapshots() -> LocalSnapshots {
-    Command::new("tmutil")
-        .args(["listlocalsnapshots", "/"])
-        .output()
-        .map(|o| parse_local_snapshots(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+    exec::run(
+        "/usr/bin/tmutil",
+        &["listlocalsnapshots", "/"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .no_check_exit(),
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| parse_local_snapshots(&o.stdout_str))
+    .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -254,49 +292,73 @@ pub fn parse_apfs_snapshots(out: &str) -> Vec<SnapshotInfo> {
 }
 
 pub fn list_apfs_snapshots() -> Vec<SnapshotInfo> {
-    if let Ok(o) = Command::new("diskutil")
-        .args(["apfs", "listSnapshots", DATA_VOLUME])
-        .output()
-    {
-        let stdout = String::from_utf8_lossy(&o.stdout);
-        let parsed = parse_apfs_snapshots(&stdout);
-        if !parsed.is_empty() {
-            return parsed;
+    if let Ok(o) = exec::run(
+        "/usr/sbin/diskutil",
+        &["apfs", "listSnapshots", DATA_VOLUME],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .with_max_out(4 * 1024 * 1024)
+            .no_check_exit(),
+    ) {
+        if o.status.success() {
+            let parsed = parse_apfs_snapshots(&o.stdout_str);
+            if !parsed.is_empty() {
+                return parsed;
+            }
         }
     }
-    if let Ok(o) = Command::new("tmutil")
-        .args(["listlocalsnapshots", "/"])
-        .output()
-    {
-        let stdout = String::from_utf8_lossy(&o.stdout);
-        return parse_apfs_snapshots(&stdout);
+    if let Ok(o) = exec::run(
+        "/usr/bin/tmutil",
+        &["listlocalsnapshots", "/"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .no_check_exit(),
+    ) {
+        if o.status.success() {
+            return parse_apfs_snapshots(&o.stdout_str);
+        }
     }
     Vec::new()
 }
 
-pub fn query_purgeable_bytes() -> u64 {
-    if let Ok(out) = Command::new("/usr/bin/swift")
-        .args([
-            "-e",
-            r#"import Foundation
-let u = URL(fileURLWithPath: "/System/Volumes/Data")
-if let v = try? u.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) {
-    let a = Int64(v.volumeAvailableCapacity ?? 0)
-    let i = v.volumeAvailableCapacityForImportantUsage ?? 0
-    print(max(Int64(0), i - a))
-}"#,
+#[cfg(target_os = "macos")]
+pub fn query_purgeable_bytes_at(path: &Path) -> Option<u64> {
+    use objc2_foundation::{
+        NSArray, NSNumber, NSString, NSURLVolumeAvailableCapacityForImportantUsageKey,
+        NSURLVolumeAvailableCapacityKey, NSURL,
+    };
+
+    let ns_path = NSString::from_str(&path.to_string_lossy());
+    let url = NSURL::fileURLWithPath(&ns_path);
+    let keys = unsafe {
+        NSArray::from_slice(&[
+            NSURLVolumeAvailableCapacityForImportantUsageKey,
+            NSURLVolumeAvailableCapacityKey,
         ])
-        .output()
-    {
-        if out.status.success() {
-            if let Ok(s) = std::str::from_utf8(&out.stdout) {
-                if let Ok(b) = s.trim().parse::<u64>() {
-                    return b;
-                }
-            }
-        }
-    }
-    0
+    };
+    let values = url.resourceValuesForKeys_error(&keys).ok()?;
+    let avail = unsafe {
+        values
+            .objectForKey(NSURLVolumeAvailableCapacityKey)
+            .and_then(|obj| obj.downcast::<NSNumber>().ok())
+            .map(|n| n.longLongValue())
+    }?;
+    let important = unsafe {
+        values
+            .objectForKey(NSURLVolumeAvailableCapacityForImportantUsageKey)
+            .and_then(|obj| obj.downcast::<NSNumber>().ok())
+            .map(|n| n.longLongValue())
+    }?;
+    Some((important - avail).max(0) as u64)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn query_purgeable_bytes_at(_path: &Path) -> Option<u64> {
+    None
+}
+
+pub fn query_purgeable_bytes() -> u64 {
+    query_purgeable_bytes_at(Path::new(DATA_VOLUME)).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -378,5 +440,11 @@ mod tests {
         assert!(!list[1].is_deletable);
         assert!(!list[1].purgeable);
         assert_eq!(list[1].xid.as_deref(), Some("12346"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_purgeable_query_works_without_swift() {
+        assert!(query_purgeable_bytes_at(Path::new(DATA_VOLUME)).is_some());
     }
 }

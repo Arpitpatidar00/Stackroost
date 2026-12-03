@@ -18,6 +18,8 @@ export const projectSchema = z.object({
   stacks: z.array(z.string()),
   lastActiveEpoch: z.number(),
   git: z.boolean(),
+  isDirty: z.boolean().default(false),
+  gitBytes: z.number().default(0),
   protectedBy: z.string().nullable(),
   artifacts: z.array(artifactSchema),
   bytes: z.number(),

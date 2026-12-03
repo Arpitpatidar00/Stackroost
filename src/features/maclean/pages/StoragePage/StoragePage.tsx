@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { ChevronRight, History, RotateCw, X } from 'lucide-react';
+import { z } from 'zod';
 import { formatBytes, formatTime } from '@/shared/lib/format';
-import { IpcError } from '@/shared/tauri';
+import { IpcError, ipc, CMD } from '@/shared/tauri';
 import { Button } from '@/shared/ui/Button';
 import { ErrorPanel } from '@/shared/ui/ErrorPanel';
 import { SegmentedControl } from '@/shared/ui/SegmentedControl';
@@ -12,6 +13,7 @@ import { isCleanable } from '@/features/maclean/utils/storage';
 import { useStorageReport } from '@/features/maclean/api/useStorageReport';
 import { useClean, useCleanJournal } from '@/features/maclean/api/macleanMutations';
 import { DiskSummary } from '@/features/maclean/components/DiskSummary';
+import { SpaceExplorer } from '@/features/maclean/components/SpaceExplorer';
 import { StorageMap } from '@/features/maclean/components/StorageMap';
 import { VolumesList } from '@/features/maclean/components/VolumesList';
 import { CausesList } from '@/features/maclean/components/CausesList';
@@ -26,7 +28,11 @@ import { StorageSkeleton } from '@/features/maclean/components/StorageSkeleton';
 import { WeeklyTrendsCard } from '@/features/maclean/components/WeeklyTrendsCard';
 import { GhostLeftoversCard } from '@/features/maclean/components/GhostLeftoversCard';
 import { DuplicateFilesCard } from '@/features/maclean/components/DuplicateFilesCard';
+import { AppUninstaller } from '@/features/maclean/components/AppUninstaller';
+import { useStorageIndex } from '@/features/maclean/api/useStorageIndex';
 import { ConsentGate } from '@/shared/privacy';
+import { useAppDispatch } from '@/shared/state/hooks';
+import { setActiveTab } from '@/shared/state/uiSlice';
 
 type Tab = 'overview' | 'cleanup' | 'projects' | 'apps' | 'files';
 
@@ -93,11 +99,28 @@ const WhereToLook = ({ cleanable, onOpen }: { cleanable: number; onOpen: (t: Tab
 /** Storage, as tools: an overview of the disk, then one tab per kind of space
  * you can get back. Every deletion is chosen here and confirmed natively in Rust. */
 const StorageView = () => {
+  const dispatch = useAppDispatch();
   const [tab, setTab] = useState<Tab>('overview');
   const report = useStorageReport();
+  const storageIndex = useStorageIndex();
   const clean = useClean();
   const journal = useCleanJournal(true);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [targetNodeId, setTargetNodeId] = useState<number | null>(null);
+  const explorerRef = useRef<HTMLDivElement>(null);
+
+  const handleNavigatePath = useCallback(async (path: string) => {
+    try {
+      const resolved = await ipc(CMD.MACLEAN_INDEX_RESOLVE_PATH, { path }, z.number().nullable());
+      if (resolved != null) {
+        setTargetNodeId(resolved);
+        explorerRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }
+    } catch (err) {
+      console.warn('Failed to resolve path to index node:', err);
+    }
+  }, []);
+
   const r = report.data;
   const scanning = report.isFetching;
   const p = report.progress;
@@ -193,11 +216,25 @@ const StorageView = () => {
                     onOpen={setTab}
                   />
                   {r.causes.length > 0 && <CausesList causes={r.causes} />}
-                  <WeeklyTrendsCard />
-                  <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-                    <StorageMap report={r} />
-                    <VolumesList report={r} />
-                  </div>
+                  <WeeklyTrendsCard onNavigatePath={handleNavigatePath} />
+                  {storageIndex.summary ? (
+                    <div ref={explorerRef} className="space-y-4">
+                      <SpaceExplorer
+                        summary={storageIndex.summary}
+                        targetNodeId={targetNodeId}
+                        onRescan={() => {
+                          storageIndex.startScan();
+                          report.rescan();
+                        }}
+                      />
+                      <VolumesList report={r} />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+                      <StorageMap report={r} />
+                      <VolumesList report={r} />
+                    </div>
+                  )}
                   <WorthALook insights={r.insights} />
                 </>
               )}
@@ -207,10 +244,12 @@ const StorageView = () => {
                   items={r.items}
                   cleaning={clean.isPending}
                   onClean={(ids) => clean.mutate(ids)}
+                  onNavigateTab={(t) => dispatch(setActiveTab(t))}
                 />
               )}
               {tab === 'files' && (
                 <>
+                  <AppUninstaller />
                   {r.largeFiles.length > 0 && <LargeFiles files={r.largeFiles} />}
                   <DuplicateFilesCard />
                   <GhostLeftoversCard />

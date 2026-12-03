@@ -5,7 +5,7 @@
 
 use super::catalog::{self, CleanItem, DockerUsage, Env, ITEM_IDS};
 use super::disk::{self, DiskStats, LocalSnapshots, Volume};
-use super::measure::{self, du};
+use super::index::{dir_bytes_or_walk, StorageIndex};
 use super::store::Rules;
 use super::tools;
 use crate::error::{AppError, AppResult};
@@ -235,6 +235,7 @@ pub struct ScanInputs<'a> {
     pub brew_prefix: Option<String>,
     pub rules: &'a Rules,
     pub cancel: &'a AtomicBool,
+    pub index: Option<&'a StorageIndex>,
 }
 
 pub fn run(inp: &ScanInputs, progress: &(dyn Fn(Progress) + Sync)) -> AppResult<StorageReport> {
@@ -248,16 +249,20 @@ pub fn run(inp: &ScanInputs, progress: &(dyn Fn(Progress) + Sync)) -> AppResult<
         rules: inp.rules,
         now: SystemTime::now(),
         cancel: inp.cancel,
+        index: inp.index,
     };
     let h = |rel: &str| inp.home.join(rel);
     let docker = catalog::docker_usage(&env);
-    let raw = measure::allocated(&docker_raw(&inp.home));
+    let docker_raw_path = docker_raw(&inp.home);
+    let raw =
+        dir_bytes_or_walk(inp.index, &[docker_raw_path.as_path()], &[], inp.cancel).unwrap_or(0);
 
     // Map rows + cleanup items share one queue so progress is one bar.
     enum Out {
         Map(MapEntry),
         Item(CleanItem),
     }
+    let index = inp.index;
     let map_job = |id: &'static str,
                    label: &str,
                    paths: Vec<PathBuf>,
@@ -266,12 +271,12 @@ pub fn run(inp: &ScanInputs, progress: &(dyn Fn(Progress) + Sync)) -> AppResult<
         let label = label.to_string();
         let note = note.map(String::from);
         let cancel = inp.cancel;
-        let f: Box<dyn FnOnce() -> Option<Out> + Send> = Box::new(move || {
+        let f: Box<dyn FnOnce() -> Option<Out> + Send + '_> = Box::new(move || {
             let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
             Some(Out::Map(MapEntry {
                 id,
                 label,
-                bytes: du(&refs, ignore, cancel)?,
+                bytes: dir_bytes_or_walk(index, &refs, ignore, cancel)?,
                 note,
             }))
         });
@@ -402,7 +407,7 @@ fn insights(inp: &ScanInputs, env: &Env, snaps: &LocalSnapshots) -> Option<Vec<I
     // ~/.Trash needs Full Disk Access to read; unreadable means unknown, not empty.
     let trash = inp.home.join(".Trash");
     if std::fs::read_dir(&trash).is_ok() {
-        let b = du(&[&trash], &[], inp.cancel)?;
+        let b = dir_bytes_or_walk(inp.index, &[trash.as_path()], &[], inp.cancel)?;
         if b > 100 * 1024 * 1024 {
             out.push(Insight {
                 id: "trash",
@@ -431,8 +436,8 @@ fn insights(inp: &ScanInputs, env: &Env, snaps: &LocalSnapshots) -> Option<Vec<I
             }
         }
     }
-    if let Some(b) =
-        super::explore::ios_backups(&inp.home, inp.cancel).filter(|b| *b > 1024 * 1024 * 1024)
+    if let Some(b) = super::explore::ios_backups_indexed(&inp.home, inp.index, inp.cancel)
+        .filter(|b| *b > 1024 * 1024 * 1024)
     {
         out.push(Insight {
             id: "ios_backups",
@@ -451,7 +456,10 @@ fn insights(inp: &ScanInputs, env: &Env, snaps: &LocalSnapshots) -> Option<Vec<I
             .and_then(|m| m.modified())
             .is_ok_and(|t| env.now.duration_since(t).unwrap_or_default() > cutoff);
         if old {
-            stale.push((du(&[&d], &[], inp.cancel)?, d));
+            stale.push((
+                dir_bytes_or_walk(inp.index, &[d.as_path()], &[], inp.cancel)?,
+                d,
+            ));
         }
     }
     stale.sort_by_key(|s| std::cmp::Reverse(s.0));
@@ -665,6 +673,8 @@ mod golden {
                     default_selected: id != "docker_images",
                     note: None,
                     detail,
+                    safety_class: catalog::item_safety_class(id),
+                    rebuild_cost: catalog::item_rebuild_cost(id, bytes),
                 }
             };
         let report = StorageReport {
@@ -750,6 +760,7 @@ mod real_mac {
             brew_prefix: Some("/opt/homebrew".into()),
             rules: &rules,
             cancel: &cancel,
+            index: None,
         };
         let r = run(&inputs, &|_| {}).unwrap();
         let gb = |b: u64| b as f64 / 1024.0 / 1024.0 / 1024.0;

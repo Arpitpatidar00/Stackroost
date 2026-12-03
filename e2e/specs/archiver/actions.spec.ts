@@ -34,4 +34,27 @@ test.describe('Claude Chats › chat actions', () => {
     await expect(page.getByRole('checkbox', { name: `Select ${CHAT}` })).toBeVisible();
     await expect(app.toast().any()).toHaveCount(0);
   });
+
+  test('toasts and keeps the chat when deleting it fails', async ({
+    page,
+    mock,
+    app,
+    consoleGuard,
+  }) => {
+    consoleGuard.allow(/file locked/);
+    await mock.reset('default');
+    await app.goto('archiver');
+    await mock.failNext(CMD.CLAUDE_DELETE_LIVE, { kind: 'io', message: 'file locked' });
+
+    await page.getByRole('button', { name: 'Chat actions' }).first().click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+
+    await expect(
+      app
+        .toast()
+        .withText(/file locked/)
+        .first(),
+    ).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: `Select ${CHAT}` })).toBeVisible();
+  });
 });

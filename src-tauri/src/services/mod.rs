@@ -17,6 +17,7 @@ pub mod remote;
 pub mod scheduler;
 pub mod secrets;
 pub mod session;
+pub mod storage_engines;
 pub mod tools;
 pub mod tray;
 

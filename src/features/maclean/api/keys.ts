@@ -9,4 +9,7 @@ export const macleanKeys = {
   paused: () => ['maclean', 'paused'] as const,
   trends: () => ['maclean', 'trends'] as const,
   duplicates: (dirs?: string[]) => ['maclean', 'duplicates', dirs] as const,
+  indexSummary: () => ['maclean', 'index', 'summary'] as const,
+  indexChildren: (nodeId: number, sort: string, offset: number, limit: number) =>
+    ['maclean', 'index', 'children', nodeId, sort, offset, limit] as const,
 };

@@ -18,6 +18,7 @@ const HYSTERESIS: u64 = GIB;
 pub struct Automation {
     pub auto_clean_every: Option<Duration>,
     pub low_disk_below: Option<u64>,
+    pub growth_alert_gb: Option<u64>,
 }
 
 /// Fail-safe: anything missing, zero or junk is OFF, and both need the Mac
@@ -38,6 +39,9 @@ pub fn parse_settings(v: Option<&serde_json::Value>) -> Automation {
         low_disk_below: num("macleanLowDiskGb")
             .filter(|g| *g <= 1024)
             .map(|g| g * GIB),
+        growth_alert_gb: num("macleanGrowthAlertGb")
+            .filter(|g| *g <= 1024)
+            .map(|g| g * GIB),
     }
 }
 
@@ -56,7 +60,72 @@ pub fn auto_due(last_auto: Option<u64>, now: u64, every: Duration) -> bool {
     last_auto.is_none_or(|t| now.saturating_sub(t) >= every.as_secs())
 }
 
-pub fn tick(app: &tauri::AppHandle, below: &mut bool, last_attempt: &mut Option<Instant>) {
+/// Takes a cheap snapshot into the trends ring store.
+pub fn take_snapshot(app: &tauri::AppHandle, is_hourly: bool) {
+    let home = match crate::doctor::paths::home() {
+        Some(h) => h,
+        None => return,
+    };
+    let base_dir = home.join(".config").join("stackroost");
+    let hist_file = crate::services::maclean::trends::history_path(&base_dir);
+    let mut store = crate::services::maclean::trends::TrendStore::load(&hist_file);
+
+    let d = match disk::disk_stats() {
+        Some(d) => d,
+        None => return,
+    };
+    let now = crate::doctor::claude::now_epoch();
+    let date = crate::services::maclean::trends::chrono_free_date(now / 86400);
+    let swap_used = crate::services::maclean::memory::swap_used_bytes();
+
+    let state = app.state::<MacleanState>();
+    let (categories, top_dirs) = if let Ok(guard) = state.storage_index.lock() {
+        if let Some(idx) = guard.as_deref() {
+            let mut cats = std::collections::HashMap::new();
+            for c in &idx.category_totals {
+                cats.insert(c.category.id().to_string(), c.allocated_bytes);
+            }
+            let top: std::collections::HashMap<String, u64> =
+                idx.collect_top_directories(500).into_iter().collect();
+            (cats, top)
+        } else {
+            let mut top = std::collections::HashMap::new();
+            if let Some(prev) = store.entries.last().or_else(|| store.hourly.last()) {
+                for (p, _) in prev.top_directories.iter().take(50) {
+                    if let Ok(meta) = std::fs::symlink_metadata(p) {
+                        top.insert(p.clone(), meta.len());
+                    }
+                }
+            }
+            (std::collections::HashMap::new(), top)
+        }
+    } else {
+        (
+            std::collections::HashMap::new(),
+            std::collections::HashMap::new(),
+        )
+    };
+
+    let record = crate::services::maclean::trends::TrendRecord {
+        date,
+        timestamp: now,
+        free_disk_bytes: d.free_bytes,
+        total_disk_bytes: d.total_bytes,
+        swap_used_bytes: swap_used,
+        categories,
+        top_directories: top_dirs,
+    };
+
+    store.record_snapshot(record, is_hourly);
+    let _ = store.save(&hist_file);
+}
+
+pub fn tick(
+    app: &tauri::AppHandle,
+    below: &mut bool,
+    last_attempt: &mut Option<Instant>,
+    last_snapshot: &mut Option<Instant>,
+) {
     let auto = parse_settings(crate::settings::read(app).as_ref());
     if let Some(threshold) = auto.low_disk_below {
         if let Some(d) = disk::disk_stats() {
@@ -83,6 +152,32 @@ pub fn tick(app: &tauri::AppHandle, below: &mut bool, last_attempt: &mut Option<
                 notify(app, &msg);
             }
             *last_attempt = Some(Instant::now());
+        }
+    }
+
+    // Hourly growth snapshot & rapid growth alert check
+    let snapshot_due = last_snapshot.is_none_or(|t| t.elapsed() >= Duration::from_secs(3600));
+    if snapshot_due {
+        take_snapshot(app, true);
+        *last_snapshot = Some(Instant::now());
+
+        if let Some(growth_limit) = auto.growth_alert_gb {
+            if let Some(home) = crate::doctor::paths::home() {
+                let base_dir = home.join(".config").join("stackroost");
+                let hist_file = crate::services::maclean::trends::history_path(&base_dir);
+                let store = crate::services::maclean::trends::TrendStore::load(&hist_file);
+                let alerts = store.check_hourly_growth(growth_limit);
+                if let Some((top_dir, bytes_grew)) = alerts.first() {
+                    notify(
+                        app,
+                        &format!(
+                            "Rapid storage growth: {} expanded by {} in the past hour.",
+                            top_dir,
+                            crate::doctor::vscode::fmt_mb(*bytes_grew)
+                        ),
+                    );
+                }
+            }
         }
     }
 }
@@ -117,6 +212,7 @@ fn auto_clean(app: &tauri::AppHandle, every: Duration) -> Option<String> {
         rules: &rules,
         now: SystemTime::now(),
         cancel: &state.cancel,
+        index: None,
     };
     let docker = catalog::docker_usage(&env);
     let before = disk::disk_stats()?.free_bytes;

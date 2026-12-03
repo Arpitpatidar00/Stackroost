@@ -19,7 +19,14 @@ const H = '/Users/me';
 const group = (sizeBytes: number, files: [string, number][]): DuplicateGroup => ({
   hash: files[0][0],
   sizeBytes,
-  files: files.map(([path, modifiedAt]) => ({ path, sizeBytes, modifiedAt })),
+  reclaimableBytes: Math.max(0, files.length - 1) * sizeBytes,
+  files: files.map(([path, modifiedAt]) => ({
+    path,
+    sizeBytes,
+    modifiedAt,
+    isHardlink: false,
+    isClone: false,
+  })),
 });
 
 const groups = [
