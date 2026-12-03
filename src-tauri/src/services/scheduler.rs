@@ -10,7 +10,7 @@
 // Pauses heavy tasks when their owning module is disabled or when the Mac is on low battery (<20% discharging).
 
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 const TICK_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -44,6 +44,7 @@ const UPTIME_EVERY: Duration = Duration::from_secs(30);
 const REMOTE_EVERY: Duration = Duration::from_secs(60);
 const MACLEAN_EVERY: Duration = Duration::from_secs(5 * 60);
 const DOCTOR_EVERY: Duration = Duration::from_secs(5 * 60);
+const LICENSE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 fn due(last: &mut Option<Instant>, every: Duration) -> bool {
     if last.is_some_and(|t| t.elapsed() < every) {
@@ -64,14 +65,23 @@ pub fn start(app: AppHandle) {
         let mut last_remote: Option<Instant> = None;
         let mut maclean_below = false;
         let mut last_maclean_clean: Option<Instant> = None;
+        let mut last_maclean_snapshot: Option<Instant> = None;
         let (mut uptime_at, mut remote_at, mut maclean_at, mut doctor_at) =
             (None, None, None, None);
+        let mut license_at = None;
         // pmset is a process spawn; battery state changes slowly, so sample once a minute.
         let mut battery_low = false;
         let mut last_battery: Option<Instant> = None;
 
         loop {
             std::thread::sleep(TICK_INTERVAL);
+            // Before the battery pause: an expired token locks the app.
+            if due(&mut license_at, LICENSE_EVERY) {
+                let license = app.state::<crate::services::license::LicenseState>();
+                if let Err(e) = license.refresh() {
+                    eprintln!("license refresh failed: {e}");
+                }
+            }
             let settings = crate::settings::read(&app);
             let remote_on = crate::settings::module_opted_in(settings.as_ref(), "remote");
 
@@ -105,6 +115,7 @@ pub fn start(app: AppHandle) {
                     &app,
                     &mut maclean_below,
                     &mut last_maclean_clean,
+                    &mut last_maclean_snapshot,
                 );
             }
             // Each Doctor job checks its own opt-in (archive also needs Claude Chats on).

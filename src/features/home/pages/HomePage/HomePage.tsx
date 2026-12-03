@@ -2,6 +2,8 @@ import { ChevronRight, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-re
 import { useAppDispatch } from '@/shared/state/hooks';
 import { setActiveTab } from '@/shared/state/uiSlice';
 import { useModuleEnabled } from '@/shared/modules';
+import { useLicense } from '@/shared/license';
+import { LicenseCard } from '@/features/license/components/LicenseCard';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Spinner } from '@/shared/ui/Spinner';
 import { cn } from '@/shared/lib/cn';
@@ -12,6 +14,7 @@ export const HomePage = () => {
   const dispatch = useAppDispatch();
   const { issues, isLoading, checkedServers } = useHomeIssues();
   const remoteOn = useModuleEnabled('remote');
+  const license = useLicense().data;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto px-6 py-4">
@@ -26,7 +29,9 @@ export const HomePage = () => {
         {isLoading && <Spinner />}
       </header>
 
-      {issues.length === 0 && !isLoading ? (
+      {license?.enforced && !license.plan ? (
+        <LicenseCard />
+      ) : issues.length === 0 && !isLoading ? (
         <EmptyState
           icon={<CircleCheck className="size-10 text-success" />}
           title="All quiet"

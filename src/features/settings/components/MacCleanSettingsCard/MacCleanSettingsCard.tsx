@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/shared/state/hooks';
-import { setMacleanAutoCleanDays, setMacleanLowDiskGb } from '@/shared/state/settingsSlice';
+import {
+  setMacleanAutoCleanDays,
+  setMacleanLowDiskGb,
+  setMacleanGrowthAlertGb,
+} from '@/shared/state/settingsSlice';
 import { SegmentedControl } from '@/shared/ui/SegmentedControl';
 import { Button } from '@/shared/ui/Button';
 import { ErrorPanel } from '@/shared/ui/ErrorPanel';
@@ -11,8 +15,8 @@ import type { CleanRules } from '@/features/maclean/api/maclean.schema';
 
 // One row shape for every setting: copy grows and wraps, the control keeps its
 // size and right edge — the old mix let segmented controls squeeze the text.
-const rowCls = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3.5';
-const copyCls = 'min-w-0 flex-1 basis-64';
+const rowCls = 'flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-3.5';
+const copyCls = 'min-w-0 flex-1 pr-2';
 
 const list = (s: string) =>
   s
@@ -43,8 +47,8 @@ const Form = ({ rules }: { rules: CleanRules }) => {
   // a new type every render and the input would lose focus on each keystroke.
   const day = (k: keyof typeof days, label: string) => (
     <label key={k} className={rowCls}>
-      <span className={`${copyCls} text-sm text-foreground`}>{label}</span>
-      <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+      <span className={`${copyCls} text-sm text-fg`}>{label}</span>
+      <span className="flex shrink-0 items-center justify-start gap-2 text-xs text-muted-foreground sm:justify-end">
         <Input
           size="sm"
           mono
@@ -61,7 +65,7 @@ const Form = ({ rules }: { rules: CleanRules }) => {
   return (
     <div className="divide-y divide-hairline">
       <label htmlFor="maclean-protected" className="flex flex-col gap-1.5 py-3.5">
-        <span className="text-sm font-medium text-foreground">Never touch paths containing</span>
+        <span className="text-sm font-medium text-fg">Never touch paths containing</span>
         <Input
           id="maclean-protected"
           size="sm"
@@ -114,12 +118,19 @@ const LOW_DISK_OPTIONS = [
   { value: '10', label: '10 GB' },
   { value: '20', label: '20 GB' },
 ];
+const GROWTH_ALERT_OPTIONS = [
+  { value: '0', label: 'Off' },
+  { value: '5', label: '5 GB/h' },
+  { value: '10', label: '10 GB/h' },
+  { value: '20', label: '20 GB/h' },
+];
 
 /** Tray automation: stored in settings.json, read by Rust every tick. */
 const Automation = () => {
   const dispatch = useAppDispatch();
   const days = useAppSelector((s) => s.settings.macleanAutoCleanDays);
   const gb = useAppSelector((s) => s.settings.macleanLowDiskGb);
+  const growthGb = useAppSelector((s) => s.settings.macleanGrowthAlertGb);
   return (
     <div className="divide-y divide-hairline">
       <div className={rowCls}>
@@ -131,12 +142,16 @@ const Automation = () => {
             minutes.
           </p>
         </div>
-        <SegmentedControl
-          ariaLabel="Scheduled cleanup"
-          value={String(days)}
-          options={AUTO_OPTIONS}
-          onChange={(v) => dispatch(setMacleanAutoCleanDays(Number(v)))}
-        />
+        <div className="flex shrink-0 items-center justify-start sm:justify-end">
+          <SegmentedControl
+            ariaLabel="Scheduled cleanup"
+            value={String(days)}
+            options={AUTO_OPTIONS}
+            onChange={(v) => dispatch(setMacleanAutoCleanDays(Number(v)))}
+            equalWidth
+            className="w-full sm:w-[320px]"
+          />
+        </div>
       </div>
       <div className={rowCls}>
         <div className={copyCls}>
@@ -145,12 +160,34 @@ const Automation = () => {
             One notification when free space drops below this, not one every few minutes.
           </p>
         </div>
-        <SegmentedControl
-          ariaLabel="Low-disk warning"
-          value={String(gb)}
-          options={LOW_DISK_OPTIONS}
-          onChange={(v) => dispatch(setMacleanLowDiskGb(Number(v)))}
-        />
+        <div className="flex shrink-0 items-center justify-start sm:justify-end">
+          <SegmentedControl
+            ariaLabel="Low-disk warning"
+            value={String(gb)}
+            options={LOW_DISK_OPTIONS}
+            onChange={(v) => dispatch(setMacleanLowDiskGb(Number(v)))}
+            equalWidth
+            className="w-full sm:w-[320px]"
+          />
+        </div>
+      </div>
+      <div className={rowCls}>
+        <div className={copyCls}>
+          <p className="text-sm font-medium text-fg">Rapid growth alert</p>
+          <p className="text-xs text-fg-muted">
+            Notify when any directory expands by more than this amount within a single hour.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center justify-start sm:justify-end">
+          <SegmentedControl
+            ariaLabel="Rapid growth alert"
+            value={String(growthGb)}
+            options={GROWTH_ALERT_OPTIONS}
+            onChange={(v) => dispatch(setMacleanGrowthAlertGb(Number(v)))}
+            equalWidth
+            className="w-full sm:w-[320px]"
+          />
+        </div>
       </div>
     </div>
   );
@@ -160,7 +197,7 @@ export const MacCleanSettingsCard = () => {
   const rules = useCleanRules();
   return (
     <section className="rounded-xl p-6 text-card-foreground shadow-edge glass">
-      <h2 className="font-display text-base font-semibold text-foreground">Mac Clean</h2>
+      <h2 className="font-display text-base font-semibold text-fg">Mac Clean</h2>
       <p className="mt-1 text-xs text-muted-foreground">
         The same rules as mac-clean.sh. Checked again in Rust on every clean.
       </p>

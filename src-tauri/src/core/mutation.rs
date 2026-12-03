@@ -203,10 +203,21 @@ impl Drop for MutationGuard {
     }
 }
 
+/// `cargo test` binaries — unit and integration alike — run from `target/*/deps/`;
+/// the app never does. Deliberately not env-driven: an environment variable must
+/// not be able to divert a real install's audit trail away from the user.
+fn is_test_process() -> bool {
+    cfg!(test)
+        || std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().and_then(|d| d.file_name()).map(|n| n == "deps"))
+            .unwrap_or(false)
+}
+
 fn journal_path() -> Option<PathBuf> {
-    // Tests drop guards too — never let `cargo test` write into the user's
-    // real audit trail (it had filled it with "freed 10MB" fakes).
-    if cfg!(test) {
+    // Tests drop guards too — never let `cargo test` (unit or integration) write
+    // into the user's real audit trail.
+    if is_test_process() {
         return Some(std::env::temp_dir().join(format!(
             "stackroost-test-mutations-{}.jsonl",
             std::process::id()

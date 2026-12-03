@@ -14,7 +14,7 @@ It integrates six core modules:
 5. **Mac Clean** — storage disk usage breakdown, safe dev cache cleanup, and memory/swap monitor.
 6. **Claude Chats** — Claude Code chat session browser, search, and JSON archive export.
 
-macOS 11+, single window (`main`). The network surface is strictly limited to user-added remote servers over `/usr/bin/ssh` using the user's existing `~/.ssh/config` and keys (BatchMode for non-blocking probes; interactive PTY for terminal shells). Zero telemetry, zero third-party tracking, zero external accounts.
+macOS 11+, single window (`main`). Apart from licensing, the network surface is strictly limited to user-added remote servers over `/usr/bin/ssh` using the user's existing `~/.ssh/config` and keys (BatchMode for non-blocking probes; interactive PTY for terminal shells). Zero telemetry, zero third-party tracking. The only other outbound call is the subscription license API (`api.stackroost.dev`).
 
 > **Ignore stack-specific `.claude/rules/*`.** Those files are auto-loaded but describe a
 > _different_ project (Nexus ERP — NestJS, Prisma, MUI, `server/` + `nexus-fe/`, none of which
@@ -32,10 +32,15 @@ npm run setup        # fresh-Mac setup: checks Xcode CLT, brew, node ≥22.12, r
 npm start            # the app (= tauri dev, vite on :1420); npm run dev is browser-only, IPC calls fail
 npm run release      # = tauri build → src-tauri/target/release/bundle/ (first Rust build takes minutes)
 
-npm run typecheck    # tsc --noEmit
-npm run lint         # oxlint src   (not eslint)
+npm run typecheck    # tsc --noEmit && tsc -p e2e/tsconfig.json --noEmit
+npm run lint         # oxlint src e2e   (not eslint)
 npm run format       # prettier --write .
 npm test             # vitest run
+npm run test:e2e     # playwright WebKit E2E suite (auto-starts Vite dev server)
+npm run test:e2e:smoke  # fast @smoke E2E tier
+npm run test:docker-lab # local Docker/DB lab smoke (requires Docker)
+npm run test:remote     # local SSH+Docker integration tests (requires Docker)
+npm run test:real-app   # drives the REAL app via macOS accessibility (agent-desktop); headed, quit npm start first
 npx vitest run src/shared/brew/reconcile.test.ts     # single file
 npx vitest run -t "reconcile merges intent"          # single test by name
 
@@ -56,7 +61,7 @@ Git hooks (lefthook): **pre-commit** = oxlint + prettier + `cargo fmt --check` o
 `src/shared/tauri/invoke.ts` is the **only** module that imports `@tauri-apps/api/core`. Everything
 crosses through `ipc(cmd, args, zodSchema)` (validates the Rust response) or `ipcVoid` (mutations).
 
-Adding or changing a command touches **four** places, all of which must agree:
+Adding or changing a command touches **five** places, all of which must agree:
 
 1. `src-tauri/src/commands/<domain>.rs` — `#[tauri::command]`, returns `AppResult<T>`; DTOs are
    `#[serde(rename_all = "camelCase")]`.
@@ -64,6 +69,8 @@ Adding or changing a command touches **four** places, all of which must agree:
 3. `src/shared/tauri/commands.ts` — add the name to `CMD` (no raw invoke strings anywhere).
 4. A zod schema mirroring the Rust DTO field-for-field (`shared/tauri/schemas.ts`,
    `shared/brew/schemas.ts`, or `features/<domain>/api/*.schema.ts`).
+5. `src/shared/tauri/mock/domains/<domain>.ts` + `src/shared/tauri/mock/registry.ts` — mock handler
+   and schema contract entry (`registry.contract.test.ts` enforces 100% `CMD` coverage).
 
 Errors: Rust `AppError` serializes to `{kind, message, detail}` → `IpcError` on the JS side.
 `app/queryClient.ts` toasts every query/mutation failure centrally — except `kind: 'cancelled'`
@@ -112,6 +119,11 @@ and reintroduce the white flash. Closing the window hides to tray (services keep
 - **Network (`core::net`):** every outbound destination is declared in `declared_destinations()` (shown in
   Settings → Privacy) and checked with `check_outbound_allowed` before connecting. A new endpoint means a
   new declared entry — never a silent call.
+- **License gate (`services::license`):** a signed token from stackroost-backend lists what the plan
+  unlocks; it's verified offline. `module_gate` rejects commands outside the plan, `settings::read`
+  narrows `enabledModules` so background jobs stop too, and `useEnabledModules` hides locked modules.
+  `license_*` commands stay unmapped so activation works while everything is locked. Debug builds
+  with no license run unlocked; `PUBLIC_KEY` must match the backend's signing key.
 - **Module gate (`core::capabilities`):** `lib.rs` wraps the invoke handler with `module_gate`; a command
   whose `command_module()` is switched off is rejected (`forbidden`) before it runs. New command prefixes
   must be mapped there; commands needed while a module is off (e.g. `claude_installed`) map to `None`.
@@ -150,9 +162,11 @@ is on (Babel plugin) — don't hand-add `useMemo`/`useCallback` for memoization 
 ### Tests
 
 Vitest runs in a **node** environment (no jsdom) — tests cover pure logic: schemas, reconcile,
-formatters, power-state, report helpers. Rust logic lives in `#[cfg(test)] mod tests` next to the
-code, with real command output captured in `fixtures/` for the parsers (`lsof`, `ps`, `launchctl`,
-`brew`). Tests that hit real brew are `#[ignore]`d.
+formatters, power-state, report helpers, and mock registry contracts. Playwright E2E tests
+(`e2e/`) run in **WebKit** against the Vite dev server and the golden-seeded mock backend
+(`src/shared/tauri/mock/`); see `e2e/README.md` for conventions and flake policy. Rust logic lives
+in `#[cfg(test)] mod tests` next to the code, with real command output captured in `fixtures/` for
+the parsers (`lsof`, `ps`, `launchctl`, `brew`). Tests that hit real brew are `#[ignore]`d.
 
 ## Reference docs
 

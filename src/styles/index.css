@@ -222,6 +222,33 @@
   transition: none !important;
 }
 
+/* Theme reveal (shared/lib/themeTransition.ts). JS drives every frame on the
+   snapshots, so the UA crossfade is off. Until the animation starts, the new
+   theme is clipped to a point at the origin: no first-frame flash. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  clip-path: circle(0px at var(--theme-reveal-x, 100%) var(--theme-reveal-y, 0px));
+}
+
+/* No view transitions (older WebKit): crossfade the colors instead of a hard flip. */
+:root.theme-crossfade,
+:root.theme-crossfade *,
+:root.theme-crossfade *::before,
+:root.theme-crossfade *::after {
+  transition:
+    background-color 450ms ease,
+    border-color 450ms ease,
+    color 450ms ease,
+    fill 450ms ease,
+    stroke 450ms ease,
+    box-shadow 450ms ease !important;
+}
+
 /* Every animation needs a reduced-motion path. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -230,5 +257,10 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
   }
 }

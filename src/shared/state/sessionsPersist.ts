@@ -1,5 +1,6 @@
 import { createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
 import { load, type Store } from '@tauri-apps/plugin-store';
+import { isTauri } from '@/shared/tauri/invoke';
 import type { RootState } from './rootReducer';
 import { openRun, closeRun, clearAllSessions, type Run } from './sessionsSlice';
 
@@ -7,12 +8,24 @@ const FILE = 'sessions.json';
 const KEY = 'runs';
 
 let cached: Promise<Store> | null = null;
-const getStore = () => (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+const getStore = async () => {
+  if (import.meta.env.DEV && !isTauri()) {
+    return (await import('@/shared/tauri/browserShims/store')).loadStoreShim(FILE);
+  }
+  return (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+};
 
 export async function loadPersistedSessions(): Promise<Record<string, Run[]> | null> {
   try {
     const store = await getStore();
-    return (await store.get<Record<string, Run[]>>(KEY)) ?? null;
+    const val = await store.get<Record<string, Run[]>>(KEY);
+    if (val) return val;
+  } catch {
+    // Non-Tauri fallback
+  }
+  try {
+    const raw = localStorage.getItem('stackroost_sessions');
+    return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
@@ -30,8 +43,16 @@ sessionsListener.startListening({
       const done = list.filter((r) => r.endMs !== null);
       if (done.length) closed[formula] = done;
     }
-    const store = await getStore();
-    await store.set(KEY, closed);
-    await store.save();
+    try {
+      const store = await getStore();
+      await store.set(KEY, closed);
+      await store.save();
+    } catch {
+      try {
+        localStorage.setItem('stackroost_sessions', JSON.stringify(closed));
+      } catch {
+        /* best-effort */
+      }
+    }
   },
 });

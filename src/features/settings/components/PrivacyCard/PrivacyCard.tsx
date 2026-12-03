@@ -39,21 +39,26 @@ export const PrivacyCard = () => {
           <p className="sr-caption mb-1">Local data access</p>
           <div className="divide-y divide-hairline">
             {consents.data?.map((c) => (
-              <div key={c.source} className="flex items-center justify-between gap-4 py-3">
-                <div>
-                  <p className="text-sm font-medium text-foreground">{c.name}</p>
+              <div
+                key={c.source}
+                className="flex flex-col justify-between gap-4 py-3 sm:flex-row sm:items-center"
+              >
+                <div className="min-w-0 flex-1 pr-2">
+                  <p className="text-sm font-medium text-fg">{c.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {c.granted
                       ? `Allowed${c.grantedAtEpoch ? ` since ${formatTime(c.grantedAtEpoch * 1000)}` : ''}`
                       : 'Not allowed — nothing is read'}
                   </p>
                 </div>
-                <Switch
-                  ariaLabel={`Allow ${c.name}`}
-                  checked={c.granted}
-                  disabled={setConsent.isPending}
-                  onChange={(granted) => setConsent.mutate({ source: c.source, granted })}
-                />
+                <div className="flex shrink-0 items-center justify-start sm:justify-end">
+                  <Switch
+                    ariaLabel={`Allow ${c.name}`}
+                    checked={c.granted}
+                    disabled={setConsent.isPending}
+                    onChange={(granted) => setConsent.mutate({ source: c.source, granted })}
+                  />
+                </div>
               </div>
             ))}
           </div>
@@ -63,7 +68,7 @@ export const PrivacyCard = () => {
           <div className="divide-y divide-hairline">
             {destinations.data?.map((d) => (
               <div key={d.id} className="py-3">
-                <p className="text-sm font-medium text-foreground">
+                <p className="text-sm font-medium text-fg">
                   <span className={d.userConfigured ? '' : 'font-mono'}>{d.hostPattern}</span>
                   <span className="ml-2 text-xs font-normal text-muted-foreground">{d.module}</span>
                 </p>
