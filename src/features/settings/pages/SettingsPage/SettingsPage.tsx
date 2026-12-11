@@ -36,7 +36,9 @@ export const SettingsPage = () => {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto pr-1">
       <div className="mb-4 shrink-0">
-        <p className="sr-caption">Features, appearance, Homebrew &amp; managed services</p>
+        <p className="text-sm text-fg-muted">
+          Choose what Stackroost does, how it looks, and what it is allowed to read.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-5 pb-8 xl:grid-cols-2">
@@ -55,6 +57,8 @@ export const SettingsPage = () => {
             />
           </div>
         </Panel>
+
+        <PrivacyCard />
 
         {/* Appearance configuration */}
         <Panel title="Appearance" subtitle="Visual presentation and defaults">
@@ -137,8 +141,6 @@ export const SettingsPage = () => {
         {enabledModules.includes('maclean') && <MacCleanSettingsCard />}
 
         <AppUpdateCard />
-
-        <PrivacyCard />
 
         <DiagnosticsCard />
 

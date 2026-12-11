@@ -20,6 +20,7 @@ pub mod session;
 pub mod storage_engines;
 pub mod tools;
 pub mod tray;
+pub mod version_policy;
 
 pub use brew::BrewLock;
 pub use maclean::MacleanState;

@@ -21,7 +21,8 @@ function getInitialScenario(): ScenarioName {
       init === 'empty' ||
       init === 'errors' ||
       init === 'locked' ||
-      init === 'large'
+      init === 'large' ||
+      init === 'outdated'
     ) {
       return init;
     }

@@ -17,7 +17,7 @@ export const AppShell = ({ children, footer }: PropsWithChildren<AppShellProps>)
       {/* Floating 64px icon rail with top window controls clearance */}
       <div className="flex h-full shrink-0 flex-col">
         {/* Window drag spacer to clear native macOS traffic lights (close/minimize/zoom) */}
-        <div data-tauri-drag-region className="h-8 w-16 shrink-0" />
+        <div data-tauri-drag-region className="h-8 w-[76px] shrink-0" />
         <NavRail />
       </div>
 

@@ -3,10 +3,11 @@ import type { CmdName } from '../commands';
 import type { IpcErrorKind } from '../ipc-error';
 import type { AppContext } from '../schemas';
 import type { LicenseStatus } from '@/shared/license/license.schema';
+import type { VersionStatus } from '@/features/forceUpdate/api/versionPolicy.schema';
 import type { ConsentRecord, NetDestination } from '@/shared/privacy/privacy.schema';
 import type { ServiceDto } from '@/shared/brew/schemas';
 
-export type ScenarioName = 'default' | 'empty' | 'errors' | 'locked' | 'large';
+export type ScenarioName = 'default' | 'empty' | 'errors' | 'locked' | 'large' | 'outdated';
 
 export interface MockErrorSpec {
   kind: IpcErrorKind;
@@ -25,6 +26,7 @@ export interface MockState {
   errorMode: boolean;
   appContext: AppContext;
   license: LicenseStatus;
+  versionPolicy: VersionStatus;
   consent: ConsentRecord[];
   netDestinations: NetDestination[];
   services: ServiceDto[];

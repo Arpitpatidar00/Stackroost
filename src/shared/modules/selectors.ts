@@ -18,10 +18,20 @@ export const DEFAULT_MODULES: ModuleId[] = MODULES.filter((m) => !m.optIn).map((
 
 /** Belongs to no module on purpose — Settings stays reachable however the rest
  * is configured, so a bad choice is always recoverable from inside the app. */
-const SETTINGS_NAV: NavEntry = { tab: 'settings', label: 'Settings', icon: Settings };
+const SETTINGS_NAV: NavEntry = {
+  tab: 'settings',
+  label: 'Settings',
+  icon: Settings,
+  hint: 'Features, look, privacy and your license',
+};
 
 /** Home belongs to no module either: it summarises whichever ones are on. */
-export const HOME_NAV: NavEntry = { tab: 'home', label: 'Home', icon: House };
+export const HOME_NAV: NavEntry = {
+  tab: 'home',
+  label: 'Home',
+  icon: House,
+  hint: 'What needs you, and how everything else is doing',
+};
 
 /** Every reachable page for the enabled modules: Home, module pages in hub
  * order (registry order inside a hub), Settings last. */

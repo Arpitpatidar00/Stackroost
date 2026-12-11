@@ -53,6 +53,8 @@ export interface TreemapProps {
 
 export interface ColumnBrowserProps {
   nodes: ExplorerNode[];
+  parentName?: string;
+  parentBytes: number;
   totalChildren: number;
   hasMore: boolean;
   onSelect: (node: ExplorerNode) => void;
@@ -73,6 +75,7 @@ export interface NodeHoverCardProps {
 
 export interface NodeActionsProps {
   node: ExplorerNode;
+  onNavigate?: (node: ExplorerNode) => void;
 }
 
 export interface BreadcrumbsProps {
@@ -84,29 +87,29 @@ export interface BreadcrumbsProps {
 export const SAFETY_COLORS: Record<SafetyClass, string> = {
   safe_cache: 'var(--color-success)',
   rebuildable: 'var(--color-info)',
-  container_vm: 'var(--color-warning)',
-  sdk: 'var(--color-accent)',
-  ai_model: 'var(--color-purple, var(--color-info))',
-  personal: 'var(--color-destructive)',
-  protected: 'var(--color-muted)',
+  container_vm: 'var(--color-info)',
+  sdk: 'var(--color-info)',
+  ai_model: 'var(--color-warning)',
+  personal: 'var(--color-warning)',
+  protected: 'var(--muted-foreground)',
 };
 
 export const SAFETY_BG: Record<SafetyClass, string> = {
-  safe_cache: 'bg-success/15',
-  rebuildable: 'bg-info/15',
-  container_vm: 'bg-warning/15',
-  sdk: 'bg-accent/15',
-  ai_model: 'bg-info/15',
-  personal: 'bg-destructive/15',
-  protected: 'bg-muted/30',
+  safe_cache: 'bg-success-soft text-success',
+  rebuildable: 'bg-info-soft text-info',
+  container_vm: 'bg-info-soft text-info',
+  sdk: 'bg-info-soft text-info',
+  ai_model: 'bg-warning-soft text-warning',
+  personal: 'bg-warning-soft text-warning',
+  protected: 'bg-muted text-fg-muted',
 };
 
 export const SAFETY_LABEL: Record<SafetyClass, string> = {
-  safe_cache: 'Cache (safe to delete)',
-  rebuildable: 'Rebuildable',
-  container_vm: 'Container / VM',
-  sdk: 'SDK / Toolchain',
-  ai_model: 'AI Model',
-  personal: 'Personal data',
+  safe_cache: 'Safe to clear',
+  rebuildable: 'Rebuilds',
+  container_vm: 'Rebuilds',
+  sdk: 'Rebuilds',
+  ai_model: 'Yours',
+  personal: 'Yours',
   protected: 'Protected',
 };

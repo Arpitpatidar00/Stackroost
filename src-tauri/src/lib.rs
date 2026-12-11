@@ -193,6 +193,7 @@ pub fn run() {
             commands::blueprint::blueprint_apply_extensions,
             commands::updater::app_check_update,
             commands::updater::app_install_update,
+            commands::updater::app_version_policy,
             commands::domains::domains_lookup_dns,
             commands::domains::domains_check_ssl,
             commands::domains::domains_check_rdap,

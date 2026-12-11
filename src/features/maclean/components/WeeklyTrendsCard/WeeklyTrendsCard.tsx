@@ -1,7 +1,6 @@
-import { useState } from 'react';
-import { TrendingDown, TrendingUp, History, HardDrive, FolderSearch } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { FolderSearch, History } from 'lucide-react';
 import { formatBytes } from '@/shared/lib/format';
-import { Badge } from '@/shared/ui/Badge';
 import { Button } from '@/shared/ui/Button';
 import { useStorageTrends } from '@/features/maclean/api/useMacHealth';
 
@@ -11,26 +10,68 @@ interface WeeklyTrendsCardProps {
   onNavigatePath?: (path: string) => void;
 }
 
+const PERIOD_LABEL: Record<TrendPeriod, string> = {
+  '24h': 'today',
+  '7d': 'this week',
+  '30d': 'this month',
+};
+
+function buildSparklinePaths(values: number[]): { line: string; area: string } {
+  const width = 600;
+  const height = 110;
+  if (values.length === 0) {
+    return {
+      line: `M0 55 L${width} 55`,
+      area: `M0 55 L${width} 55 L${width} ${height} L0 ${height}Z`,
+    };
+  }
+  if (values.length === 1) {
+    return {
+      line: `M0 52 L${width} 52`,
+      area: `M0 52 L${width} 52 L${width} ${height} L0 ${height}Z`,
+    };
+  }
+
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const padTop = 14;
+  const padBottom = 18;
+  const usable = height - padTop - padBottom;
+
+  const pts = values.map((v, idx) => {
+    const x = (idx / (values.length - 1)) * width;
+    const y = padTop + (1 - (v - min) / span) * usable;
+    return `${x.toFixed(1)} ${y.toFixed(1)}`;
+  });
+
+  const line = `M${pts.join(' L')}`;
+  const area = `${line} L${width} ${height} L0 ${height}Z`;
+  return { line, area };
+}
+
 export const WeeklyTrendsCard = ({ onNavigatePath }: WeeklyTrendsCardProps) => {
   const { data: trends, isLoading } = useStorageTrends();
   const [period, setPeriod] = useState<TrendPeriod>('7d');
 
+  const records = useMemo(() => (trends?.records ?? []).slice(-30), [trends?.records]);
+  const spark = useMemo(() => buildSparklinePaths(records.map((r) => r.freeDiskBytes)), [records]);
+
   if (isLoading || !trends || trends.records.length === 0) {
     return (
-      <div className="rounded-xl border border-border bg-paper p-5 shadow-sm">
+      <section className="flex flex-col justify-between gap-3 rounded-[28px] p-6 shadow-edge glass">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-ember-soft text-ember-text">
-            <History className="h-5 w-5" />
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ember-soft text-ember-text">
+            <History className="size-5" aria-hidden />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-fg">What Grew Recently</h3>
-            <p className="text-xs text-fg-muted">
-              Rolling 60-day storage snapshots will build automatically as background scheduler
-              ticks run.
+            <h3 className="font-display text-lg font-semibold text-fg">Free space, last 30 days</h3>
+            <p className="text-[13px] text-fg-muted">
+              Snapshots build automatically so you can spot what grew over time.
             </p>
           </div>
         </div>
-      </div>
+      </section>
     );
   }
 
@@ -43,170 +84,99 @@ export const WeeklyTrendsCard = ({ onNavigatePath }: WeeklyTrendsCardProps) => {
 
   const isFreeSpaceGained = selectedDelta >= 0;
   const absDelta = Math.abs(selectedDelta);
-
   const dirGrowers = trends.topDirectoryGrowers ?? [];
   const catGrowers = trends.biggestGrowers ?? [];
+  const topCat = catGrowers.find((c) => c.deltaBytes > 0);
+
+  const summaryText =
+    absDelta === 0
+      ? `Steady ${PERIOD_LABEL[period]}`
+      : `${isFreeSpaceGained ? 'Up' : 'Down'} ${formatBytes(absDelta)} ${PERIOD_LABEL[period]}${
+          !isFreeSpaceGained && topCat ? `, mostly ${topCat.category.replace(/_/g, ' ')}` : ''
+        }`;
 
   return (
-    <div className="rounded-xl border border-border bg-paper p-5 shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-ember-soft text-ember-text">
-            <HardDrive className="h-5 w-5" />
-          </div>
-          <div>
-            <h3 className="text-base font-semibold text-fg">What Grew Recently</h3>
-            <p className="text-xs text-fg-muted">
-              Track headroom changes and identify expanding directories over time
-            </p>
-          </div>
+    <section className="flex flex-col gap-3 rounded-[28px] p-6 shadow-edge glass">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h3 className="font-display text-lg font-semibold text-fg">Free space, last 30 days</h3>
+          <span className="text-[13px] text-fg-muted tabular-nums">{summaryText}</span>
         </div>
-        <div className="flex items-center gap-2">
-          {/* Period Selector Tabs */}
-          <div className="flex items-center rounded-lg border border-border bg-muted p-0.5 text-xs">
-            {(['24h', '7d', '30d'] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPeriod(p)}
-                className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  period === p ? 'bg-card text-fg shadow-xs' : 'text-fg-muted hover:text-fg'
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-          <Badge variant="neutral" className="hidden text-xs sm:inline-flex">
-            {trends.records.length} snapshots
-          </Badge>
+
+        <div className="flex items-center rounded-full border border-hairline bg-muted p-0.5 text-xs">
+          {(['24h', '7d', '30d'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setPeriod(p)}
+              className={`cursor-pointer rounded-full px-2.5 py-1 font-medium transition-colors ${
+                period === p ? 'bg-primary text-primary-foreground' : 'text-fg-muted hover:text-fg'
+              }`}
+            >
+              {p}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Headroom Delta Card */}
-        <div className="flex flex-col justify-between rounded-lg border border-border bg-muted p-4">
-          <div>
-            <span className="text-xs font-medium text-fg-muted">Free Space Delta ({period})</span>
-            <div className="mt-2 flex items-center gap-2">
-              {isFreeSpaceGained ? (
-                <TrendingUp className="h-5 w-5 text-success" />
-              ) : (
-                <TrendingDown className="h-5 w-5 text-warning" />
-              )}
-              <span
-                className={`text-xl font-bold ${
-                  isFreeSpaceGained ? 'text-success' : 'text-warning'
-                }`}
-              >
-                {isFreeSpaceGained ? '+' : '-'}
-                {formatBytes(absDelta)}
-              </span>
-            </div>
-            <p className="mt-2 text-[11px] text-fg-muted">
-              {isFreeSpaceGained
-                ? `Disk gained free space over the last ${period}.`
-                : `Disk consumption increased over the last ${period}.`}
-            </p>
-          </div>
+      <svg
+        viewBox="0 0 600 110"
+        width="100%"
+        height="110"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`Free space trend: ${summaryText}`}
+        className="overflow-visible"
+      >
+        <path d={spark.area} fill="var(--ember)" fillOpacity="0.12" />
+        <path
+          d={spark.line}
+          fill="none"
+          stroke="var(--ember)"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
 
-          {/* Top Category growers compact */}
-          {catGrowers.length > 0 && (
-            <div className="mt-4 border-t border-border/40 pt-3">
-              <span className="text-[11px] font-medium text-fg-muted">Top Categories</span>
-              <div className="mt-1.5 space-y-1">
-                {catGrowers.slice(0, 3).map((cat) => (
-                  <div key={cat.category} className="flex items-center justify-between text-xs">
-                    <span className="truncate text-fg capitalize">
-                      {cat.category.replace(/_/g, ' ')}
+      {dirGrowers.length > 0 && (
+        <div className="space-y-1 border-t border-hairline pt-3">
+          <span className="text-xs font-medium text-fg-muted">Growing folders</span>
+          <ul className="divide-y divide-border/50">
+            {dirGrowers.slice(0, 3).map((grower) => {
+              const parts = grower.path.split('/');
+              const baseName = parts[parts.length - 1] || grower.path;
+              return (
+                <li
+                  key={grower.path}
+                  className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                >
+                  <span className="min-w-0 truncate text-fg" title={grower.path}>
+                    {baseName}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-warning tabular-nums">
+                      +{formatBytes(grower.deltaBytes)}
                     </span>
-                    <span
-                      className={`font-mono text-[11px] font-semibold ${
-                        cat.deltaBytes > 0
-                          ? 'text-warning'
-                          : cat.deltaBytes < 0
-                            ? 'text-success'
-                            : 'text-fg-muted'
-                      }`}
-                    >
-                      {cat.deltaBytes > 0 ? '+' : ''}
-                      {formatBytes(cat.deltaBytes)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Top Growing Folders */}
-        <div className="rounded-lg border border-border bg-muted p-4 lg:col-span-2">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-medium text-fg-muted">Top Growing Folders</span>
-            {dirGrowers.length > 0 && (
-              <span className="text-[10px] text-fg-muted">
-                Click Explore to inspect in Space Explorer
-              </span>
-            )}
-          </div>
-
-          {dirGrowers.length === 0 ? (
-            <div className="py-6 text-center">
-              <p className="text-xs text-fg-muted">
-                No individual directory expansion detected in available snapshots yet.
-              </p>
-              <p className="mt-1 text-[11px] text-fg-muted">
-                Run daily scans to track granular folder growth.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-border/40">
-              {dirGrowers.slice(0, 5).map((grower) => {
-                const parts = grower.path.split('/');
-                const baseName = parts[parts.length - 1] || grower.path;
-                return (
-                  <div key={grower.path} className="flex items-center justify-between py-2 text-xs">
-                    <div className="min-w-0 pr-3">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium text-fg" title={grower.path}>
-                          {baseName}
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] text-fg-muted">
-                          (total: {formatBytes(grower.currentBytes)})
-                        </span>
-                      </div>
-                      <p
-                        className="truncate font-mono text-[10px] text-fg-muted"
-                        title={grower.path}
+                    {onNavigatePath && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onNavigatePath(grower.path)}
+                        title="Reveal in Explore"
+                        className="h-6 px-2 text-xs"
                       >
-                        {grower.path}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-warning">
-                        +{formatBytes(grower.deltaBytes)}
-                      </span>
-                      {onNavigatePath && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onNavigatePath(grower.path)}
-                          title="Reveal in Space Explorer"
-                          className="h-7 px-2 text-xs"
-                        >
-                          <FolderSearch className="mr-1 h-3.5 w-3.5" />
-                          Explore
-                        </Button>
-                      )}
-                    </div>
+                        <FolderSearch className="size-3" />
+                        Explore
+                      </Button>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </li>
+              );
+            })}
+          </ul>
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   );
 };

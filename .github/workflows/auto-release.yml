@@ -1,0 +1,60 @@
+# Release on push: when CI passes on `main` and the app version (npm run version:set -- x.y.z)
+# has no tag yet, tag that exact commit v<version> and start the signed release (release.yml).
+# A push without a version bump releases nothing.
+name: Auto release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write # push the tag
+  actions: write # dispatch release.yml
+
+jobs:
+  tag:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Read the version (and check every manifest agrees)
+        id: version
+        run: |
+          v=$(node -p "require('./package.json').version")
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
+          if [ "$v" != "$conf" ] || [ "$v" != "$cargo" ]; then
+            echo "::error::Versions disagree (package.json $v, tauri.conf.json $conf, Cargo.toml $cargo). Use npm run version:set."
+            exit 1
+          fi
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      - name: Tag a new version
+        id: tagged
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG already exists: nothing to release."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$SHA" -m "Stackroost $TAG"
+          git push origin "refs/tags/$TAG"
+          echo "new=true" >> "$GITHUB_OUTPUT"
+
+      - name: Start the signed release
+        if: steps.tagged.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh workflow run release.yml --ref "$TAG"

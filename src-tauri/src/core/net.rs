@@ -110,6 +110,7 @@ pub fn declared_destinations() -> Vec<NetDestination> {
         },
     ]
     .into_iter()
+    .chain(staging_destinations())
     .chain([
         user_dest(
             "ssh_hosts",
@@ -147,6 +148,22 @@ pub fn declared_destinations() -> Vec<NetDestination> {
         ),
     ])
     .collect()
+}
+
+/// QA builds (debug, built by CI from the `staging` branch) talk to the
+/// staging backend. Release builds never declare — and so never reach — it.
+fn staging_destinations() -> Vec<NetDestination> {
+    if !cfg!(debug_assertions) {
+        return Vec::new();
+    }
+    vec![NetDestination {
+        id: "license_api_staging".into(),
+        host_pattern: "api-staging.stackroost.dev".into(),
+        purpose: "Staging licence and update-policy server (development builds only)".into(),
+        module: "license".into(),
+        outbound: true,
+        user_configured: false,
+    }]
 }
 
 fn user_dest(id: &str, host: &str, purpose: &str, module: &str) -> NetDestination {
@@ -224,6 +241,16 @@ mod tests {
         assert!(!is_destination_allowed("tracking.example.org"));
         // User-configured entries are descriptive only, never wildcards.
         assert!(!is_destination_allowed("servers you add"));
+    }
+
+    #[test]
+    fn staging_api_only_in_debug_builds() {
+        assert_eq!(
+            is_destination_allowed("api-staging.stackroost.dev"),
+            cfg!(debug_assertions)
+        );
+        // Never a wildcard: other subdomains stay blocked.
+        assert!(!is_destination_allowed("evil.stackroost.dev"));
     }
 
     #[test]

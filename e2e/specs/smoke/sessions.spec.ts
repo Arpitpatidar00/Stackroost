@@ -4,6 +4,6 @@ test.describe('Smoke › sessions', () => {
   test('renders sessions view @smoke', async ({ page, mock, app }) => {
     await mock.reset('default');
     await app.goto('sessions');
-    await expect(page.getByRole('heading', { name: /Sessions/i }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /History/i }).first()).toBeVisible();
   });
 });

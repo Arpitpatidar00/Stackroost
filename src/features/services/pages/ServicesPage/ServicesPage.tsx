@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { LayoutGrid, Play, Plus, RefreshCw, Square } from 'lucide-react';
+import { Activity, LayoutGrid, Play, Plus, RefreshCw, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppDispatch, useAppSelector } from '@/shared/state/hooks';
 import { setCardOrder, setLayout, type Layout } from '@/shared/state/settingsSlice';
@@ -15,8 +15,7 @@ import { useReconciledServices, type ReconciledService } from '@/shared/brew';
 import { confirmBulk } from '@/shared/tauri';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorPanel } from '@/shared/ui/ErrorPanel';
-import { Panel } from '@/shared/ui/Panel';
-import { Metric } from '@/shared/ui/Metric';
+import { StatusHero } from '@/shared/ui/StatusHero';
 import { Button } from '@/shared/ui/Button';
 import { SearchField } from '@/shared/ui/SearchField';
 import { SegmentedControl, type SegmentOption } from '@/shared/ui/SegmentedControl';
@@ -106,113 +105,96 @@ export const ServicesPage = () => {
     if (confirmed) await runBulk('Stopped', () => bulk.stopMany(runningServices));
   };
 
-  return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto pr-1">
-      {/* Top action & filter bar */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <p className="sr-caption">
-            Homebrew · {services.length} managed · {runningServices.length} running
-          </p>
-        </div>
+  const unhealthy = runningServices.filter((s) => s.status === 'starting').length;
+  const failed = services.filter((s) => s.status === 'error').length;
+  const filterOptions: SegmentOption<FilterOption>[] = FILTER_OPTIONS.map((o) => ({
+    ...o,
+    label: `${o.label} ${
+      o.value === 'all'
+        ? services.length
+        : o.value === 'running'
+          ? runningServices.length
+          : services.length - runningServices.length
+    }`,
+  }));
 
-        <div className="flex flex-wrap items-center gap-3">
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto pr-1">
+      <ConnectServiceModal open={connectOpen} onOpenChange={setConnectOpen} />
+
+      <StatusHero
+        icon={Activity}
+        tone={failed ? 'danger' : unhealthy ? 'warn' : runningServices.length ? 'ok' : 'neutral'}
+        title={
+          services.length === 0
+            ? 'No services yet'
+            : runningServices.length === 0
+              ? 'Nothing is running'
+              : `${runningServices.length} of ${services.length} services running`
+        }
+        detail={
+          services.length === 0
+            ? 'Add a database or server from Homebrew to start it from here.'
+            : failed
+              ? `${failed} failed to start. Open it below to see why.`
+              : runningServices.length === 0
+                ? 'Flip a switch below to start one, or start them all.'
+                : `Everything that is on is working. Using ${totalMemoryDisplay} ${totalMemoryUnit} of memory.`
+        }
+        actions={
+          <>
+            {services.length > 0 &&
+              (runningServices.length > 0 ? (
+                <Button variant="glass" disabled={busy} onClick={() => void onStopAll()}>
+                  <Square className="size-3.5" />
+                  Stop all
+                </Button>
+              ) : (
+                <Button variant="glass" disabled={busy} onClick={onStartAll}>
+                  <Play className="size-3.5" />
+                  Start all
+                </Button>
+              ))}
+            <Button variant="primary" onClick={() => setConnectOpen(true)}>
+              <Plus className="size-4" />
+              Add a service
+            </Button>
+          </>
+        }
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          ariaLabel="Show"
+          value={filter}
+          options={filterOptions}
+          onChange={setFilter}
+        />
+        <div className="flex flex-wrap items-center gap-2">
           <SearchField
-            placeholder="Search services and formulae"
+            placeholder="Search services"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="h-11 w-72 max-w-full"
+            className="h-11 w-64 max-w-full"
           />
-
-          <SegmentedControl
-            ariaLabel="Filter"
-            value={filter}
-            options={FILTER_OPTIONS}
-            onChange={setFilter}
-          />
-
           <SegmentedControl
             ariaLabel="Layout"
             value={layout}
             options={LAYOUT_OPTIONS}
             onChange={(v) => dispatch(setLayout(v))}
           />
-
-          <Button variant="glass" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-            <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} />
-            Refresh
-          </Button>
-
-          <Button variant="ember" size="sm" onClick={() => setConnectOpen(true)}>
-            <Plus className="size-4" />
-            Add service
+          <Button
+            variant="glass"
+            size="icon"
+            aria-label="Refresh"
+            title="Refresh"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+          >
+            <RefreshCw className={cn(isFetching && 'animate-spin')} />
           </Button>
         </div>
       </div>
-
-      <ConnectServiceModal open={connectOpen} onOpenChange={setConnectOpen} />
-
-      {/* Top Bento Summary Row */}
-      {services.length > 0 && (
-        <div className="mb-5 grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2">
-          <Panel
-            variant="inverse"
-            title="Workspace Services"
-            subtitle={
-              runningServices.length > 0
-                ? `${runningServices.length} of ${services.length} services active. Ready for development.`
-                : 'All services stopped. Start workspace services in one click.'
-            }
-            actionLabel={runningServices.length > 0 ? 'Stop all' : 'Start all'}
-            actionIcon={
-              runningServices.length > 0 ? (
-                <Square className="size-3.5" />
-              ) : (
-                <Play className="size-3.5" />
-              )
-            }
-            actionDisabled={busy}
-            onAction={runningServices.length > 0 ? () => void onStopAll() : onStartAll}
-          >
-            <div className="flex flex-wrap gap-2 font-mono text-xs">
-              {services.slice(0, 4).map((s) => (
-                <span
-                  key={s.formula}
-                  className="rounded-full border border-white/20 bg-white/10 px-3 py-1"
-                >
-                  {s.displayName}
-                  {s.port ? ` → :${s.port}` : ''}
-                </span>
-              ))}
-              {services.length > 4 && (
-                <span className="rounded-full border border-white/20 px-3 py-1 text-white/70">
-                  +{services.length - 4} more
-                </span>
-              )}
-            </div>
-          </Panel>
-
-          <Panel aria-label="Services Summary">
-            <div className="flex h-full flex-wrap items-center gap-8">
-              <Metric
-                value={runningServices.length}
-                unit={`of ${services.length}`}
-                label="Services running"
-                tone="success"
-                progress={
-                  services.length > 0 ? (runningServices.length / services.length) * 100 : 0
-                }
-              />
-              <Metric
-                value={totalMemoryDisplay}
-                unit={totalMemoryUnit}
-                label="Memory used by services"
-                tone="ember"
-              />
-            </div>
-          </Panel>
-        </div>
-      )}
 
       {/* Main Service cards grid / list */}
       <div className="min-h-0 flex-1">
@@ -242,6 +224,9 @@ export const ServicesPage = () => {
           <ServiceList services={filtered} />
         )}
       </div>
+      {services.length > 0 && (
+        <p className="text-xs text-fg-subtle">Services keep running when you close the window.</p>
+      )}
     </div>
   );
 };

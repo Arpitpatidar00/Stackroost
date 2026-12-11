@@ -76,6 +76,8 @@ export interface NavEntry {
   label: string;
   icon: LucideIcon;
   group?: ModuleGroup;
+  /** One plain sentence under the page title: what this page is for. */
+  hint?: string;
 }
 
 export interface ModuleDef {
@@ -98,9 +100,27 @@ export const MODULES: ModuleDef[] = [
     group: 'local',
     icon: LayoutGrid,
     nav: [
-      { tab: 'services', label: 'Services', icon: LayoutGrid, group: 'local' },
-      { tab: 'packages', label: 'Packages', icon: Package, group: 'local' },
-      { tab: 'sessions', label: 'Sessions', icon: Clock, group: 'local' },
+      {
+        tab: 'services',
+        label: 'Services',
+        icon: LayoutGrid,
+        group: 'local',
+        hint: 'Databases and servers Homebrew runs in the background',
+      },
+      {
+        tab: 'packages',
+        label: 'Packages',
+        icon: Package,
+        group: 'local',
+        hint: 'Tools and apps installed with Homebrew, and what can be updated',
+      },
+      {
+        tab: 'sessions',
+        label: 'History',
+        icon: Clock,
+        group: 'local',
+        hint: 'Which services ran, and when',
+      },
     ],
     blurb: 'Services, packages and versions.',
     privacy: {
@@ -115,7 +135,15 @@ export const MODULES: ModuleDef[] = [
     label: 'Ports',
     group: 'local',
     icon: Network,
-    nav: [{ tab: 'ports', label: 'Ports', icon: Network, group: 'local' }],
+    nav: [
+      {
+        tab: 'ports',
+        label: 'Ports',
+        icon: Network,
+        group: 'local',
+        hint: 'What is using each port on your Mac',
+      },
+    ],
     blurb: "See what's listening, kill what's stuck.",
     privacy: {
       reads: 'Listening sockets (lsof) and process info (ps)',
@@ -129,7 +157,15 @@ export const MODULES: ModuleDef[] = [
     label: 'Servers',
     group: 'servers',
     icon: Server,
-    nav: [{ tab: 'servers', label: 'Servers', icon: Server, group: 'servers' }],
+    nav: [
+      {
+        tab: 'servers',
+        label: 'Servers',
+        icon: Server,
+        group: 'servers',
+        hint: 'Your Linux servers over SSH, using your own keys and ~/.ssh/config',
+      },
+    ],
     blurb: 'Your SSH servers: health, containers, logs.',
     privacy: {
       reads: '~/.ssh/config (after you allow it) and server state over SSH',
@@ -142,10 +178,18 @@ export const MODULES: ModuleDef[] = [
   },
   {
     id: 'doctor',
-    label: 'Doctor',
+    label: 'Health check',
     group: 'mac',
     icon: Stethoscope,
-    nav: [{ tab: 'doctor', label: 'Doctor', icon: Stethoscope, group: 'mac' }],
+    nav: [
+      {
+        tab: 'doctor',
+        label: 'Health check',
+        icon: Stethoscope,
+        group: 'mac',
+        hint: 'Find what slows your Mac down or fills it up',
+      },
+    ],
     blurb: 'Read-only machine health checks and cleanup.',
     privacy: {
       reads: 'Disk, VS Code state databases, cache folders — read-only',
@@ -160,9 +204,27 @@ export const MODULES: ModuleDef[] = [
     group: 'mac',
     icon: HardDrive,
     nav: [
-      { tab: 'storage', label: 'Storage', icon: HardDrive, group: 'mac' },
-      { tab: 'memory', label: 'Memory', icon: MemoryStick, group: 'mac' },
-      { tab: 'energy', label: 'Energy', icon: Zap, group: 'mac' },
+      {
+        tab: 'storage',
+        label: 'Storage',
+        icon: HardDrive,
+        group: 'mac',
+        hint: 'What fills your disk, and what can safely come back',
+      },
+      {
+        tab: 'memory',
+        label: 'Memory',
+        icon: MemoryStick,
+        group: 'mac',
+        hint: 'How your Mac is using its memory right now',
+      },
+      {
+        tab: 'energy',
+        label: 'Energy',
+        icon: Zap,
+        group: 'mac',
+        hint: 'What keeps your Mac busy and uses battery',
+      },
     ],
     blurb: 'Where your disk went, safe cleanup, and memory & swap.',
     privacy: {
@@ -177,7 +239,15 @@ export const MODULES: ModuleDef[] = [
     label: 'Claude Chats',
     group: 'tools',
     icon: Archive,
-    nav: [{ tab: 'archiver', label: 'Claude Chats', icon: Archive, group: 'tools' }],
+    nav: [
+      {
+        tab: 'archiver',
+        label: 'Claude Chats',
+        icon: Archive,
+        group: 'tools',
+        hint: 'Find, reopen and tidy your Claude Code conversations',
+      },
+    ],
     blurb: 'Browse and archive your Claude Code history.',
     privacy: {
       reads: '~/.claude/projects chat files',
@@ -237,7 +307,15 @@ export const MODULES: ModuleDef[] = [
     label: 'Projects',
     group: 'projects',
     icon: FolderGit2,
-    nav: [{ tab: 'projects', label: 'Projects', icon: FolderGit2, group: 'projects' }],
+    nav: [
+      {
+        tab: 'projects',
+        label: 'Projects',
+        icon: FolderGit2,
+        group: 'projects',
+        hint: 'Run your code, check git and pull requests',
+      },
+    ],
     blurb: 'Git status, workspaces, saved commands, and GitHub PRs.',
     privacy: {
       reads: 'Git status of your project folders, saved workspaces',
@@ -251,7 +329,15 @@ export const MODULES: ModuleDef[] = [
     label: 'Dev Toolbox',
     group: 'tools',
     icon: Wrench,
-    nav: [{ tab: 'toolbox', label: 'Dev Toolbox', icon: Wrench, group: 'tools' }],
+    nav: [
+      {
+        tab: 'toolbox',
+        label: 'Dev Toolbox',
+        icon: Wrench,
+        group: 'tools',
+        hint: 'Paste something and pick a tool. Works offline',
+      },
+    ],
     blurb: 'Offline converters, regex tester, cron, hashes & tokens.',
     privacy: {
       reads: 'Only what you type',

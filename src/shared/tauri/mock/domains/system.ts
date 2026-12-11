@@ -5,6 +5,7 @@ import { licenseStatusSchema } from '@/shared/license/license.schema';
 import { consentRecordSchema, netDestinationSchema } from '@/shared/privacy/privacy.schema';
 import { aboutInfoSchema, errorEntrySchema } from '@/features/settings/api/diag.schema';
 import { updateCheckResultSchema } from '@/features/blueprint/api/blueprint.schema';
+import { versionStatusSchema } from '@/features/forceUpdate/api/versionPolicy.schema';
 import { detectedToolSchema } from '@/shared/tools/useDetectedTools';
 import { IpcError } from '../../ipc-error';
 import type { MockEntry } from '../types';
@@ -125,6 +126,10 @@ export const systemHandlers = {
       releaseUrl: 'https://github.com/Arpitpatidar00/Stackroost/releases',
       releaseNotes: null,
     }),
+  },
+  [CMD.APP_VERSION_POLICY]: {
+    schema: versionStatusSchema,
+    handler: (_args, state) => state.versionPolicy,
   },
   [CMD.APP_INSTALL_UPDATE]: {
     mutates: true,

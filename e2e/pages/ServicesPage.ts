@@ -32,7 +32,7 @@ export class ServicesPage {
   }
 
   async filterBy(status: 'All' | 'Running' | 'Stopped'): Promise<void> {
-    await this.page.getByRole('button', { name: status, exact: true }).click();
+    await this.page.getByRole('button', { name: new RegExp(`^${status}( \\d+)?$`) }).click();
   }
 
   async stopAll(): Promise<void> {

@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react';
 import { AppShell } from '@/shared/layout/AppShell';
 import { useModuleEnabled } from '@/shared/modules';
 import { useAppSelector } from '@/shared/state/hooks';
+// Deep import: the gate is tiny and must not pull a feature barrel into the first chunk.
+import { ForceUpdateGate } from '@/features/forceUpdate/components/ForceUpdateGate';
 import { Bootstrap } from './Bootstrap';
 import { HomebrewBackground } from './HomebrewBackground';
 import { MainView } from './MainView';
@@ -38,10 +40,12 @@ export const App = () => {
 
   return (
     <Bootstrap>
-      {homebrewOn && <HomebrewBackground />}
-      <AppShell footer={<TerminalDrawerGate />}>
-        <MainView />
-      </AppShell>
+      <ForceUpdateGate>
+        {homebrewOn && <HomebrewBackground />}
+        <AppShell footer={<TerminalDrawerGate />}>
+          <MainView />
+        </AppShell>
+      </ForceUpdateGate>
     </Bootstrap>
   );
 };

@@ -50,7 +50,7 @@ const CASES: { name: string; tab: Tab; cmd: CmdName; act: (page: Page) => Promis
     tab: 'storage',
     cmd: CMD.MACLEAN_CLEAN,
     act: async (page) => {
-      await page.getByRole('button', { name: 'Clean up', exact: true }).click();
+      await page.getByRole('button', { name: 'Free up space', exact: true }).click();
       const btn = page.getByRole('button', { name: 'Clean selected…' });
       await btn.click();
       await btn.click({ force: true, timeout: 1_000 }).catch(() => {});

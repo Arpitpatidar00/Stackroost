@@ -21,6 +21,8 @@ name: Build & Release
 #   TAURI_SIGNING_PRIVATE_KEY    contents of ~/.tauri/stackroost-updater.key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   (empty if the key has none)
 
+# auto-release.yml dispatches this workflow on the new tag after CI passes on main
+# (a tag pushed by GITHUB_TOKEN would not trigger `push: tags` by itself).
 on:
   workflow_dispatch:
   push:
@@ -132,7 +134,9 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: Stackroost ${{ github.ref_name }}
           releaseBody: See CHANGELOG.md for what changed.
-          releaseDraft: true
+          # Draft unless the repo variable RELEASE_AUTO_PUBLISH is 'true'. A published release
+          # reaches every user's updater at once; a draft lets you try it on a Mac first.
+          releaseDraft: ${{ vars.RELEASE_AUTO_PUBLISH != 'true' }}
           includeUpdaterJson: true
           args: ${{ env.UPDATER_ARGS }}
 

@@ -8,9 +8,10 @@ import {
   HardDrive,
   Link2,
 } from 'lucide-react';
+import { cn } from '@/shared/lib/cn';
 import { formatBytes } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/Button';
-import { SAFETY_BG, SAFETY_LABEL } from './SpaceExplorer.types';
+import { SAFETY_BG, SAFETY_COLORS, SAFETY_LABEL } from './SpaceExplorer.types';
 import type { ColumnBrowserProps } from './SpaceExplorer.types';
 import type { NodeKind, ChildrenSort } from '@/features/maclean/api/maclean.schema';
 
@@ -25,6 +26,8 @@ const KIND_ICON: Record<NodeKind, typeof Folder> = {
 
 export const ColumnBrowser = ({
   nodes,
+  parentName,
+  parentBytes,
   totalChildren,
   hasMore,
   onSelect,
@@ -37,21 +40,25 @@ export const ColumnBrowser = ({
   onLoadMore,
   loading,
 }: ColumnBrowserProps) => {
+  const denom = parentBytes > 0 ? parentBytes : 1;
+
   return (
-    <div className="flex h-full flex-col rounded-lg border border-border bg-card/40">
-      {/* Header with Sort and Count */}
-      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-xs">
-        <span className="font-medium text-fg-muted">
+    <div className="flex flex-col rounded-[24px] p-2 shadow-edge glass">
+      {/* Header with Count and Sort */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 pt-2.5 pb-2 text-[13px] text-fg-muted">
+        <span className="tabular-nums">
           {totalChildren.toLocaleString()} {totalChildren === 1 ? 'item' : 'items'}
+          {parentName ? ` in ${parentName}` : ''} · {formatBytes(parentBytes)}
         </span>
         <div className="flex items-center gap-1.5">
-          <ArrowUpDown className="h-3 w-3 text-fg-subtle" />
+          <ArrowUpDown className="h-3.5 w-3.5 text-fg-subtle" aria-hidden />
           <select
+            aria-label="Sort folder items"
             value={sort}
             onChange={(e) => onSortChange(e.target.value as ChildrenSort)}
-            className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-fg focus:ring-1 focus:ring-ring focus:outline-none"
+            className="rounded-full border border-hairline bg-muted px-2.5 py-1 text-xs text-fg focus:ring-2 focus:ring-ring focus:outline-none"
           >
-            <option value="allocated_desc">Size (Allocated)</option>
+            <option value="allocated_desc">Largest first</option>
             <option value="apparent_desc">Size (Apparent)</option>
             <option value="name_asc">Name (A-Z)</option>
             <option value="mtime_desc">Date modified (Newest)</option>
@@ -61,71 +68,90 @@ export const ColumnBrowser = ({
       </div>
 
       {/* Item list */}
-      <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto">
+      <div className="max-h-[420px] space-y-0.5 overflow-y-auto">
         {nodes.map((node) => {
           const isSelected = selectedId === node.id;
           const isHovered = hoveredId === node.id;
           const Icon = KIND_ICON[node.kind] || Folder;
           const canNavigate = node.hasChildren || node.kind === 'dir' || node.kind === 'package';
+          const sharePct = Math.min(100, Math.max(2, (node.allocatedBytes / denom) * 100));
 
           return (
             <div
               key={node.id}
               data-testid={`node-row-${node.name}`}
-              className={`flex items-center justify-between gap-3 px-3 py-2 text-xs transition-colors ${
-                isSelected
-                  ? 'bg-accent/20 font-medium'
-                  : isHovered
-                    ? 'bg-muted/40'
-                    : 'hover:bg-muted/30'
-              }`}
+              className={cn(
+                'flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-sm transition-colors',
+                isSelected ? 'bg-list font-medium' : isHovered ? 'bg-list/60' : 'hover:bg-list',
+              )}
             >
-              {/* Left: Button for Selection & Keyboard */}
+              {/* Left: Selection & Double-click to open */}
               <button
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => onSelect(node)}
                 onDoubleClick={() => {
                   if (canNavigate) onNavigate(node);
                 }}
                 onMouseEnter={() => onHover(node)}
                 onMouseLeave={() => onHover(null)}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${
-                    node.kind === 'locked'
-                      ? 'text-destructive'
-                      : node.kind === 'dir'
-                        ? 'text-primary'
-                        : 'text-fg-subtle'
-                  }`}
+                <span
+                  className="size-2.5 shrink-0 rounded-[3px]"
+                  style={{ backgroundColor: SAFETY_COLORS[node.safety] }}
+                  aria-hidden
                 />
-                <span className="truncate text-fg" title={node.name}>
+                <Icon
+                  className={cn(
+                    'size-4 shrink-0',
+                    node.kind === 'locked' ? 'text-destructive' : 'text-fg-muted',
+                  )}
+                  aria-hidden
+                />
+                <span className="min-w-0 flex-1 truncate text-[15px] text-fg" title={node.name}>
                   {node.name}
                 </span>
                 <span
-                  className={`py-0.2 inline-block shrink-0 rounded px-1.5 text-[10px] ${
-                    SAFETY_BG[node.safety]
-                  }`}
+                  className={cn(
+                    'hidden h-6 shrink-0 items-center rounded-full px-2.5 text-xs font-medium sm:inline-flex',
+                    SAFETY_BG[node.safety],
+                  )}
                 >
                   {SAFETY_LABEL[node.safety]}
                 </span>
               </button>
 
-              {/* Right: Size & Navigation button */}
-              <div className="flex shrink-0 items-center gap-2 font-mono text-fg-muted tabular-nums">
-                <span>{formatBytes(node.allocatedBytes)}</span>
-                {canNavigate && (
+              {/* Right: Proportion bar, Size & Drill button */}
+              <div className="flex shrink-0 items-center gap-3 tabular-nums">
+                <span
+                  className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted md:block"
+                  aria-hidden
+                >
+                  <span
+                    className="block h-full rounded-full"
+                    style={{
+                      width: `${sharePct.toFixed(0)}%`,
+                      backgroundColor: SAFETY_COLORS[node.safety],
+                    }}
+                  />
+                </span>
+                <span className="min-w-[68px] text-right text-sm text-fg">
+                  {formatBytes(node.allocatedBytes)}
+                </span>
+                {canNavigate ? (
                   <button
                     type="button"
                     data-testid={`drill-${node.name}`}
                     title={`Open ${node.name}`}
                     aria-label={`Open ${node.name}`}
                     onClick={() => onNavigate(node)}
-                    className="rounded p-0.5 text-fg-subtle hover:bg-muted hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    className="flex size-7 cursor-pointer items-center justify-center rounded-full text-fg-subtle transition-colors hover:bg-muted hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight className="size-4" />
                   </button>
+                ) : (
+                  <span className="size-7 shrink-0" aria-hidden />
                 )}
               </div>
             </div>
@@ -133,13 +159,13 @@ export const ColumnBrowser = ({
         })}
 
         {nodes.length === 0 && (
-          <p className="p-6 text-center text-xs text-fg-muted">No items to display.</p>
+          <p className="p-8 text-center text-sm text-fg-muted">No items to display.</p>
         )}
       </div>
 
       {/* Pagination Load More */}
       {hasMore && (
-        <div className="border-t border-border p-2 text-center">
+        <div className="border-t border-hairline p-2 text-center">
           <Button
             variant="ghost"
             size="sm"

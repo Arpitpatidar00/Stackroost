@@ -6,6 +6,8 @@ import { ServiceIcon } from '@/features/services/components/ServiceIcon';
 import { Badge } from '@/shared/ui/Badge';
 import type { Run } from '@/shared/state/sessionsSlice';
 import { useNow } from '@/shared/lib/useNow';
+import { cn } from '@/shared/lib/cn';
+import { daysRan, describeDays } from '@/features/sessions/utils/daysRan';
 
 interface Props {
   formula: string;
@@ -18,6 +20,7 @@ export const SessionCard = ({ formula, displayName, runs }: Props) => {
   const liveUptime = useLiveUptime(formula);
   // A run still going counts up to now: tick only while one is.
   const now = useNow(runs.some((r) => r.endMs === null) ? 1000 : undefined);
+  const days = daysRan(runs, now);
   const totalSecs = Math.floor(
     runs.reduce((sum, r) => sum + ((r.endMs ?? now) - r.startMs), 0) / 1000,
   );
@@ -40,13 +43,24 @@ export const SessionCard = ({ formula, displayName, runs }: Props) => {
             </Badge>
           )}
         </div>
-        <div className="shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
-          <div className="font-semibold text-fg">{formatDuration(totalSecs)}</div>
-          <div>Total uptime</div>
+        <div
+          role="img"
+          aria-label={`${displayName}: ${describeDays(days).toLowerCase()} in the last 14 days`}
+          className="hidden flex-[0_1_280px] grid-cols-14 gap-1 sm:grid"
+        >
+          {days.map((ran, i) => (
+            <span
+              key={i}
+              className={cn('h-5 rounded-[5px]', ran ? 'bg-ember' : 'bg-list')}
+              aria-hidden
+            />
+          ))}
         </div>
-        <div className="w-12 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
-          <div className="font-semibold text-fg">{runs.length}</div>
-          <div>Runs</div>
+        <div className="w-32 shrink-0 text-right text-xs text-fg-muted">
+          <div className="font-medium text-fg">{describeDays(days)}</div>
+          <div>
+            {formatDuration(totalSecs)} in {runs.length} run{runs.length === 1 ? '' : 's'}
+          </div>
         </div>
         {runs.length > 0 ? (
           open ? (

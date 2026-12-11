@@ -7,7 +7,7 @@ test.describe('Doctor › fixes', () => {
   test('runs the dedicated fix for a finding and shows its result', async ({ page, mock, app }) => {
     await mock.reset('default');
     await app.goto('doctor');
-    await page.getByRole('button', { name: 'Scan', exact: true }).click();
+    await page.getByRole('button', { name: 'Check my Mac', exact: true }).click();
     await page.getByRole('button', { name: FINDING }).click();
 
     await page.getByRole('button', { name: 'Delete orphan caches' }).click();
@@ -25,7 +25,7 @@ test.describe('Doctor › fixes', () => {
   }) => {
     await mock.reset('default');
     await app.goto('doctor');
-    await page.getByRole('button', { name: 'Scan', exact: true }).click();
+    await page.getByRole('button', { name: 'Check my Mac', exact: true }).click();
     await page.getByRole('button', { name: FINDING }).click();
     await mock.failNext(CMD.VSCODE_CLEANUP_ORPHANS, { kind: 'cancelled', message: 'dismissed' });
 
@@ -41,7 +41,7 @@ test.describe('Doctor › fixes', () => {
     consoleGuard.allow(/Code is running/);
     await mock.reset('default');
     await app.goto('doctor');
-    await page.getByRole('button', { name: 'Scan', exact: true }).click();
+    await page.getByRole('button', { name: 'Check my Mac', exact: true }).click();
     await page.getByRole('button', { name: FINDING }).click();
     await mock.failNext(CMD.VSCODE_CLEANUP_ORPHANS, {
       kind: 'busy',

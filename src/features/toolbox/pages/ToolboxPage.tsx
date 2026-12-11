@@ -112,36 +112,26 @@ export const ToolboxPage = () => {
   const [hexInput, setHexInput] = useState('#0ea5e9');
 
   const tools: { id: ToolCategory; label: string; icon: typeof Code }[] = [
-    { id: 'json', label: 'JSON Formatter', icon: Code },
-    { id: 'jwt', label: 'JWT Decoder', icon: Key },
+    { id: 'json', label: 'Format JSON', icon: Code },
+    { id: 'jwt', label: 'Read a JWT', icon: Key },
     { id: 'base64', label: 'Base64 & URL', icon: Binary },
-    { id: 'timestamp', label: 'Timestamp', icon: Clock },
-    { id: 'uuid', label: 'UUID v4/v7', icon: Fingerprint },
-    { id: 'regex', label: 'Regex Tester', icon: Regex },
-    { id: 'cron', label: 'Cron Explainer', icon: Calendar },
+    { id: 'timestamp', label: 'Timestamps', icon: Clock },
+    { id: 'uuid', label: 'UUIDs', icon: Fingerprint },
+    { id: 'regex', label: 'Test a regex', icon: Regex },
+    { id: 'cron', label: 'Explain a cron', icon: Calendar },
     { id: 'hash', label: 'Hashes', icon: Hash },
-    { id: 'color', label: 'Color Converter', icon: Palette },
+    { id: 'color', label: 'Colors', icon: Palette },
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden p-6">
-      {/* Header */}
-      <div className="mb-5 flex shrink-0 items-center justify-between border-b border-border pb-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-fg">Dev Toolbox</h1>
-          <p className="text-xs text-fg-muted">
-            100% offline, privacy-guaranteed developer utilities. Zero cloud calls, zero
-            persistence.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setAiModalOpen(true)}
-          className="flex items-center gap-1.5 text-xs"
-        >
-          <Bot className="h-3.5 w-3.5 text-info" />
-          Explain with Local AI
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-fg-muted">
+          Everything runs on this Mac. Nothing you paste is sent anywhere or saved.
+        </p>
+        <Button variant="glass" size="sm" onClick={() => setAiModalOpen(true)}>
+          <Bot className="size-4 text-info" />
+          Explain with local AI
         </Button>
       </div>
 
@@ -156,9 +146,10 @@ export const ToolboxPage = () => {
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTool(t.id)}
-                className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+                aria-current={active ? 'page' : undefined}
+                className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors ${
                   active
-                    ? 'bg-ember-soft font-semibold text-ember-text shadow-xs'
+                    ? 'bg-ember-soft font-semibold text-ember-text'
                     : 'text-fg-muted hover:bg-list hover:text-fg'
                 }`}
               >
@@ -170,7 +161,7 @@ export const ToolboxPage = () => {
         </div>
 
         {/* Right Tool Canvas */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-paper p-5 shadow-xs">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl p-5 shadow-edge glass">
           {/* JSON Tool */}
           {activeTool === 'json' && (
             <div className="flex flex-col gap-4">

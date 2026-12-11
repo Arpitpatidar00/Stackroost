@@ -71,7 +71,7 @@ const GROUP_LABELS: Record<string, string> = {
   ports: 'Listening Ports',
   remote: 'Remote Servers',
   terminal: 'Terminal & Shell',
-  doctor: 'Doctor Diagnostics',
+  doctor: 'Health check',
   maclean: 'Mac Clean',
   settings: 'Settings & Appearance',
 };

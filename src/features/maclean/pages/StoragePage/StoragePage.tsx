@@ -1,22 +1,21 @@
-import { useState, useCallback, useRef } from 'react';
-import { ChevronRight, History, RotateCw, X } from 'lucide-react';
+import { useState, useCallback, type ReactNode } from 'react';
+import { ChevronDown, History, RotateCw, X } from 'lucide-react';
 import { z } from 'zod';
-import { formatBytes, formatTime } from '@/shared/lib/format';
+import { formatTime } from '@/shared/lib/format';
 import { IpcError, ipc, CMD } from '@/shared/tauri';
 import { Button } from '@/shared/ui/Button';
 import { ErrorPanel } from '@/shared/ui/ErrorPanel';
 import { SegmentedControl } from '@/shared/ui/SegmentedControl';
-import { useAppDataScan, useProjectsScan } from '@/features/maclean/api/useStorageTools';
 import { ProjectsPanel } from '@/features/maclean/components/ProjectsPanel';
 import { AppDataPanel } from '@/features/maclean/components/AppDataPanel';
-import { isCleanable } from '@/features/maclean/utils/storage';
+import { laneTotals, type CleanLane } from '@/features/maclean/utils/storage';
+import { cn } from '@/shared/lib/cn';
 import { useStorageReport } from '@/features/maclean/api/useStorageReport';
 import { useClean, useCleanJournal } from '@/features/maclean/api/macleanMutations';
 import { DiskSummary } from '@/features/maclean/components/DiskSummary';
 import { SpaceExplorer } from '@/features/maclean/components/SpaceExplorer';
-import { StorageMap } from '@/features/maclean/components/StorageMap';
+import { StorageBreakdown, StorageMap } from '@/features/maclean/components/StorageMap';
 import { VolumesList } from '@/features/maclean/components/VolumesList';
-import { CausesList } from '@/features/maclean/components/CausesList';
 import { CleanupPlan } from '@/features/maclean/components/CleanupPlan';
 import { WorthALook } from '@/features/maclean/components/WorthALook';
 import { CleanJournalDialog } from '@/features/maclean/components/CleanJournalDialog';
@@ -34,231 +33,250 @@ import { ConsentGate } from '@/shared/privacy';
 import { useAppDispatch } from '@/shared/state/hooks';
 import { setActiveTab } from '@/shared/state/uiSlice';
 
-type Tab = 'overview' | 'cleanup' | 'projects' | 'apps' | 'files';
+type View = 'overview' | 'free' | 'explore';
 
-/** One line per tool: how much it can give back, one click from its tab.
- * Projects and Apps & AI show a size once they've been scanned this session. */
-const WhereToLook = ({ cleanable, onOpen }: { cleanable: number; onOpen: (t: Tab) => void }) => {
-  const projects = useProjectsScan(false).data;
-  const apps = useAppDataScan(false).data;
-  const rows: { tab: Tab; title: string; what: string; bytes: number | null }[] = [
-    {
-      tab: 'cleanup',
-      title: 'Clean up',
-      what: 'Caches, logs, Docker and tool leftovers',
-      bytes: cleanable,
-    },
-    {
-      tab: 'projects',
-      title: 'Projects',
-      what: 'node_modules, .next, target, Pods, .venv in your project folders',
-      bytes: projects ? projects.totalBytes - projects.protectedBytes : null,
-    },
-    {
-      tab: 'apps',
-      title: 'Apps & AI tools',
-      what: 'AI agent backups, app caches, VMs and models',
-      bytes: apps ? apps.cleanableBytes : null,
-    },
-    {
-      tab: 'files',
-      title: 'Files',
-      what: 'Large files, duplicates, leftovers of uninstalled apps',
-      bytes: null,
-    },
-  ];
+/** A titled section that mounts its tool only when opened, so nothing scans
+ * until you ask for it. */
+const MoreSection = ({
+  title,
+  what,
+  children,
+}: {
+  title: string;
+  what: string;
+  children: ReactNode;
+}) => {
+  const [open, setOpen] = useState(false);
   return (
-    <section className="overflow-hidden rounded-xl shadow-edge glass">
-      <h2 className="border-b border-hairline px-5 py-3.5 font-display text-sm font-semibold text-fg">
-        Where space can come back from
-      </h2>
-      <ul className="divide-y divide-border">
-        {rows.map((r) => (
-          <li key={r.tab}>
-            <button
-              type="button"
-              onClick={() => onOpen(r.tab)}
-              className="flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left hover:bg-list focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-fg">{r.title}</span>
-                <span className="block truncate text-xs text-fg-subtle">{r.what}</span>
-              </span>
-              <span className="text-sm text-fg-muted tabular-nums">
-                {r.bytes == null ? 'Open to scan' : `${formatBytes(r.bytes)} reclaimable`}
-              </span>
-              <ChevronRight className="size-4 text-fg-subtle" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
+    <section className="rounded-[24px] shadow-edge glass">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full cursor-pointer items-center gap-3 rounded-[24px] px-5 py-4 text-left hover:bg-list focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-medium text-fg">{title}</span>
+          <span className="block text-[13px] text-fg-muted">{what}</span>
+        </span>
+        <ChevronDown
+          className={cn('size-5 text-fg-subtle transition-transform', open && 'rotate-180')}
+          aria-hidden
+        />
+      </button>
+      {open && <div className="space-y-4 border-t border-hairline p-4">{children}</div>}
     </section>
   );
 };
 
-/** Storage, as tools: an overview of the disk, then one tab per kind of space
- * you can get back. Every deletion is chosen here and confirmed natively in Rust. */
+/** Storage in three views: how full and what can come back; free it up by
+ * lane; explore any folder. Every deletion is confirmed natively in Rust. */
 const StorageView = () => {
   const dispatch = useAppDispatch();
-  const [tab, setTab] = useState<Tab>('overview');
+  const [view, setView] = useState<View>('overview');
+  const [preferredLane, setPreferredLane] = useState<CleanLane | undefined>(undefined);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
   const report = useStorageReport();
   const storageIndex = useStorageIndex();
   const clean = useClean();
   const journal = useCleanJournal(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [targetNodeId, setTargetNodeId] = useState<number | null>(null);
-  const explorerRef = useRef<HTMLDivElement>(null);
 
   const handleNavigatePath = useCallback(async (path: string) => {
     try {
       const resolved = await ipc(CMD.MACLEAN_INDEX_RESOLVE_PATH, { path }, z.number().nullable());
       if (resolved != null) {
         setTargetNodeId(resolved);
-        explorerRef.current?.scrollIntoView({ behavior: 'smooth' });
+        setView('explore');
       }
     } catch (err) {
       console.warn('Failed to resolve path to index node:', err);
     }
   }, []);
 
+  const openFreeLane = (lane?: CleanLane) => {
+    setPreferredLane(lane);
+    setView('free');
+  };
+
+  const runClean = (ids: string[]) => {
+    setBannerDismissed(false);
+    clean.mutate(ids);
+  };
+
   const r = report.data;
   const scanning = report.isFetching;
   const p = report.progress;
   const cancelled = report.error instanceof IpcError && report.error.kind === 'cancelled';
+  const lanes = r ? laneTotals(r.items) : null;
+  const reclaimable = lanes ? lanes.safe.bytes + lanes.rebuild.bytes + lanes.yours.bytes : 0;
 
-  const subtitle = scanning
+  const status = scanning
     ? p
       ? `Measuring ${p.label}… ${p.done}/${p.total}`
       : 'Reading disk usage…'
     : r
-      ? `Scanned ${formatTime(r.scannedAt * 1000)} · ${(r.scanMs / 1000).toFixed(0)} s · read-only`
-      : 'Storage report & safe cleanup';
+      ? `Checked ${formatTime(r.scannedAt * 1000)} · nothing is removed until you say so`
+      : 'Nothing is removed until you say so';
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-fg">Storage</h1>
-          <p className="truncate text-sm text-fg-muted tabular-nums">{subtitle}</p>
-        </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 pb-3">
+        <SegmentedControl<View>
+          ariaLabel="Storage view"
+          value={view}
+          onChange={(v) => {
+            if (v !== 'free') setPreferredLane(undefined);
+            setView(v);
+          }}
+          options={[
+            { value: 'overview', label: 'Overview' },
+            { value: 'free', label: 'Free up space' },
+            { value: 'explore', label: 'Explore' },
+          ]}
+        />
         <div className="flex items-center gap-2">
+          <span className="hidden text-xs text-fg-muted tabular-nums md:inline">{status}</span>
           <Button
             variant="ghost"
             size="icon"
             aria-label="Cleanup history"
-            title="History"
+            title="Cleanup history"
             onClick={() => setHistoryOpen(true)}
           >
             <History className="h-4 w-4" />
           </Button>
-          {tab !== 'projects' && tab !== 'apps' && (
-            <>
-              {scanning ? (
-                <Button variant="secondary" size="sm" onClick={report.cancel}>
-                  <X className="h-4 w-4" />
-                  Cancel
-                </Button>
-              ) : (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={clean.isPending}
-                  onClick={report.rescan}
-                >
-                  <RotateCw className="h-4 w-4" />
-                  {r ? 'Rescan' : 'Scan'}
-                </Button>
-              )}
-            </>
+          {scanning ? (
+            <Button variant="secondary" size="sm" onClick={report.cancel}>
+              <X className="h-4 w-4" />
+              Cancel
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={clean.isPending}
+              onClick={report.rescan}
+            >
+              <RotateCw className="h-4 w-4" />
+              {r ? 'Check again' : 'Check'}
+            </Button>
           )}
         </div>
-      </header>
+      </div>
       {scanning && (
         <UsageBar pct={p ? (p.done * 100) / p.total : 2} className="h-0.5 shrink-0 rounded-none" />
       )}
-      <div className="shrink-0 border-b border-border px-6 py-2.5">
-        <SegmentedControl<Tab>
-          ariaLabel="Storage section"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'overview', label: 'Overview' },
-            { value: 'cleanup', label: 'Clean up' },
-            { value: 'projects', label: 'Projects' },
-            { value: 'apps', label: 'Apps & AI' },
-            { value: 'files', label: 'Files' },
-          ]}
-        />
-      </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto w-full max-w-[90rem] space-y-4 p-6">
-          {tab === 'projects' ? (
-            <ProjectsPanel />
-          ) : tab === 'apps' ? (
-            <AppDataPanel />
-          ) : report.isError && !cancelled && !r ? (
+        <div className="mx-auto w-full max-w-[90rem] space-y-5 py-3 pr-1">
+          {report.isError && !cancelled && !r ? (
             <ErrorPanel error={report.error} fallback="The scan failed" onRetry={report.rescan} />
-          ) : !r ? (
+          ) : !r || !lanes ? (
             cancelled ? (
-              <p className="text-sm text-fg-muted">Scan cancelled. Nothing was measured.</p>
+              <p className="text-sm text-fg-muted">Check cancelled. Nothing was measured.</p>
             ) : (
               <StorageSkeleton />
             )
-          ) : (
+          ) : view === 'overview' ? (
             <>
-              {clean.data && tab === 'cleanup' && <CleanSummaryBanner result={clean.data} />}
-              {tab === 'overview' && (
-                <>
-                  <DiskSummary disk={r.disk} lastClean={journal.data?.[0]} />
-                  <WhereToLook
-                    cleanable={r.items.filter(isCleanable).reduce((n, i) => n + i.bytes, 0)}
-                    onOpen={setTab}
-                  />
-                  {r.causes.length > 0 && <CausesList causes={r.causes} />}
-                  <WeeklyTrendsCard onNavigatePath={handleNavigatePath} />
-                  {storageIndex.summary ? (
-                    <div ref={explorerRef} className="space-y-4">
-                      <SpaceExplorer
-                        summary={storageIndex.summary}
-                        targetNodeId={targetNodeId}
-                        onRescan={() => {
-                          storageIndex.startScan();
-                          report.rescan();
-                        }}
-                      />
-                      <VolumesList report={r} />
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-                      <StorageMap report={r} />
-                      <VolumesList report={r} />
-                    </div>
-                  )}
-                  <WorthALook insights={r.insights} />
-                </>
-              )}
-              {tab === 'cleanup' && (
-                <CleanupPlan
-                  key={r.scannedAt}
-                  items={r.items}
-                  cleaning={clean.isPending}
-                  onClean={(ids) => clean.mutate(ids)}
-                  onNavigateTab={(t) => dispatch(setActiveTab(t))}
+              {clean.data && !bannerDismissed && (
+                <CleanSummaryBanner
+                  result={clean.data}
+                  disk={r.disk}
+                  rebuildBytes={lanes.rebuild.bytes}
+                  onOpenFree={() => openFreeLane('rebuild')}
+                  onDismiss={() => setBannerDismissed(true)}
                 />
               )}
-              {tab === 'files' && (
-                <>
-                  <AppUninstaller />
-                  {r.largeFiles.length > 0 && <LargeFiles files={r.largeFiles} />}
-                  <DuplicateFilesCard />
-                  <GhostLeftoversCard />
-                  <DeepScanCard
-                    unexplainedBytes={r.map.find((m) => m.id === 'other')?.bytes ?? 0}
-                    dataUsedBytes={r.disk.dataUsedBytes}
-                  />
-                </>
+
+              <DiskSummary
+                disk={r.disk}
+                lastClean={journal.data?.[0]}
+                lanes={lanes}
+                reclaimable={reclaimable}
+                cleaning={clean.isPending}
+                onCleanSafe={() => runClean(lanes.safe.ids)}
+                onOpenFree={openFreeLane}
+              />
+
+              <StorageBreakdown report={r} onExplore={() => setView('explore')} />
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <WeeklyTrendsCard onNavigatePath={handleNavigatePath} />
+                <WorthALook insights={r.insights} causes={r.causes} />
+              </div>
+            </>
+          ) : view === 'free' ? (
+            <>
+              {clean.data && !bannerDismissed && (
+                <CleanSummaryBanner
+                  result={clean.data}
+                  disk={r.disk}
+                  rebuildBytes={lanes.rebuild.bytes}
+                  onDismiss={() => setBannerDismissed(true)}
+                />
               )}
+
+              <CleanupPlan
+                key={`${r.scannedAt}-${preferredLane ?? 'default'}`}
+                items={r.items}
+                cleaning={clean.isPending}
+                onClean={runClean}
+                onNavigateTab={(t) => dispatch(setActiveTab(t))}
+                initialOpenLane={preferredLane}
+              />
+
+              <h2 className="pt-2 font-display text-base font-semibold text-fg">
+                More places to look
+              </h2>
+              <MoreSection
+                title="Build folders in your projects"
+                what="node_modules, .next, target, Pods and .venv. They come back on your next install or build."
+              >
+                <ProjectsPanel />
+              </MoreSection>
+              <MoreSection
+                title="Apps and AI tools"
+                what="App caches, AI agent backups, virtual machines and models"
+              >
+                <AppDataPanel />
+              </MoreSection>
+              <MoreSection
+                title="Apps you no longer use"
+                what="Remove an app together with everything it left around your Mac"
+              >
+                <AppUninstaller />
+              </MoreSection>
+              <MoreSection
+                title="Big files, duplicates and leftovers"
+                what="Large files, identical copies, and what uninstalled apps left behind"
+              >
+                {r.largeFiles.length > 0 && <LargeFiles files={r.largeFiles} />}
+                <DuplicateFilesCard />
+                <GhostLeftoversCard />
+              </MoreSection>
+            </>
+          ) : (
+            <>
+              {storageIndex.summary ? (
+                <SpaceExplorer
+                  summary={storageIndex.summary}
+                  targetNodeId={targetNodeId}
+                  onRescan={() => {
+                    storageIndex.startScan();
+                    report.rescan();
+                  }}
+                />
+              ) : (
+                <StorageMap report={r} />
+              )}
+              <VolumesList report={r} />
+              <DeepScanCard
+                unexplainedBytes={r.map.find((m) => m.id === 'other')?.bytes ?? 0}
+                dataUsedBytes={r.disk.dataUsedBytes}
+              />
             </>
           )}
         </div>

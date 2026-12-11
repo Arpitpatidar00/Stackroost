@@ -12,6 +12,7 @@ test.describe('Storage › Space Explorer & actions', () => {
     const storage = new StoragePage(page);
     await app.goto('storage');
     await storage.expectLoaded();
+    await storage.openView('Explore');
 
     // Verify Space Explorer header, treemap and column browser are visible
     await expect(
@@ -30,6 +31,7 @@ test.describe('Storage › Space Explorer & actions', () => {
     const storage = new StoragePage(page);
     await app.goto('storage');
     await storage.expectLoaded();
+    await storage.openView('Explore');
 
     // Level 1: In 'dev', click 'Open Projects' button
     const openProjectsBtn = page.getByTestId('drill-Projects');
@@ -68,6 +70,7 @@ test.describe('Storage › Space Explorer & actions', () => {
     const storage = new StoragePage(page);
     await app.goto('storage');
     await storage.expectLoaded();
+    await storage.openView('Explore');
 
     // Focus drill button and trigger with Enter
     const projectsDrill = page.getByTestId('drill-Projects');
@@ -92,6 +95,7 @@ test.describe('Storage › Space Explorer & actions', () => {
     const storage = new StoragePage(page);
     await app.goto('storage');
     await storage.expectLoaded();
+    await storage.openView('Explore');
 
     // Select Projects item in the explorer list (not the tab)
     await page.getByTestId('node-row-Projects').click();
@@ -118,6 +122,7 @@ test.describe('Storage › Space Explorer & actions', () => {
     const storage = new StoragePage(page);
     await app.goto('storage');
     await storage.expectLoaded();
+    await storage.openView('Explore');
 
     // Empty Trash button in Worth A Look
     const emptyTrashBtn = page.getByRole('button', { name: 'Empty Trash…' }).first();

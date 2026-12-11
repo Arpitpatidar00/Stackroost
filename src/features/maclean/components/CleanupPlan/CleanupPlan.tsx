@@ -1,81 +1,98 @@
 import { useState } from 'react';
-import { Sparkles, ShieldCheck, Layers } from 'lucide-react';
+import {
+  ChevronDown,
+  Lock,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  User,
+  type LucideIcon,
+} from 'lucide-react';
+import { cn } from '@/shared/lib/cn';
 import { formatBytes } from '@/shared/lib/format';
 import { useIpcEvent } from '@/shared/tauri';
 import { Button } from '@/shared/ui/Button';
 import { Spinner } from '@/shared/ui/Spinner';
-import { Checkbox } from '@/shared/ui/Checkbox';
 import {
   CLEAN_EVENT,
   cleanEventSchema,
   type CleanItem,
 } from '@/features/maclean/api/maclean.schema';
-import { defaultSelection, isCleanable, selectedTotal } from '@/features/maclean/utils/storage';
-import { Card } from '@/features/maclean/components/Card';
-import { ShortcutBar } from '@/features/maclean/components/ShortcutBar';
+import {
+  cleanLane,
+  defaultSelection,
+  isCleanable,
+  selectedTotal,
+  type CleanLane,
+} from '@/features/maclean/utils/storage';
 import { cleanableIds } from '@/features/maclean/utils/shortcuts';
 import { useQuitApp } from '@/features/maclean/api/macleanMutations';
 import { CleanupPlanRow } from './CleanupPlanRow';
 import type { CleanupPlanProps, LiveCleanEvents } from './CleanupPlan.types';
 
-type GroupKey = 'safe_cache' | 'rebuildable' | 'container_vm' | 'personal';
-
 interface GroupDef {
-  key: GroupKey;
+  key: CleanLane;
   title: string;
-  badge: string;
-  badgeColor: string;
   description: string;
+  icon: LucideIcon;
+  iconWrap: string;
+  dot: string;
 }
 
+/** Three lanes by how safe removal is, not by where things live. */
 const GROUPS: GroupDef[] = [
   {
-    key: 'safe_cache',
-    title: 'Zero-Risk Caches',
-    badge: 'Zero Risk',
-    badgeColor: 'border-running/30 bg-running/10 text-running',
-    description:
-      'Safe to delete immediately. Tools and apps will recreate empty cache directories on demand.',
+    key: 'safe',
+    title: 'Safe to clear',
+    description: 'Caches and old copies. Apps make them again on their own.',
+    icon: ShieldCheck,
+    iconWrap: 'bg-success-soft text-success',
+    dot: 'bg-success',
   },
   {
-    key: 'rebuildable',
-    title: 'Rebuildable Artifacts',
-    badge: 'Rebuildable',
-    badgeColor: 'border-primary/30 bg-primary/10 text-primary',
-    description:
-      'Package manager stores and build directories. Re-downloaded or recompiled on your next build.',
+    key: 'rebuild',
+    title: 'Rebuilds when needed',
+    description: 'Your next build or install brings these back. It just takes a little longer.',
+    icon: RotateCcw,
+    iconWrap: 'bg-info-soft text-info',
+    dot: 'bg-info',
   },
   {
-    key: 'container_vm',
-    title: 'Containers & SDKs',
-    badge: 'Containers & VMs',
-    badgeColor: 'border-warn/30 bg-warn/10 text-warn',
-    description:
-      'Unused container images, build caches, simulator runtimes and virtual machine disks.',
-  },
-  {
-    key: 'personal',
-    title: 'Personal & Large Files',
-    badge: 'Personal',
-    badgeColor: 'border-ember/30 bg-ember/10 text-ember',
-    description:
-      'Old screenshots and media older than 30 days. Moved to Trash; put back is available in Finder.',
+    key: 'yours',
+    title: 'Your call',
+    description: 'Things you made or downloaded. They go to the Trash, never straight to deletion.',
+    icon: User,
+    iconWrap: 'bg-warning-soft text-warning',
+    dot: 'bg-warning',
   },
 ];
 
-const resolveGroupKey = (item: CleanItem): GroupKey => {
-  const sc = item.safetyClass;
-  if (sc === 'safe_cache') return 'safe_cache';
-  if (sc === 'personal') return 'personal';
-  if (sc === 'container_vm' || sc === 'sdk' || sc === 'ai_model') return 'container_vm';
-  return 'rebuildable';
-};
+function initialExpandedLanes(items: CleanItem[], initialOpenLane?: CleanLane): Set<CleanLane> {
+  const open = new Set<CleanLane>(['safe']);
+  if (initialOpenLane) open.add(initialOpenLane);
+  const defaults = defaultSelection(items);
+  for (const item of items) {
+    if (defaults.has(item.id)) {
+      open.add(cleanLane(item));
+    }
+  }
+  return open;
+}
 
-/** The script's cleanup plan grouped by SafetyClass: pick items, one native confirm in Rust, live
- * per-item progress, pre-clean impact analysis, and open-app graceful termination. */
-export const CleanupPlan = ({ items, cleaning, onClean, onNavigateTab }: CleanupPlanProps) => {
+/** Cleanup plan grouped into three safety lanes with a sticky summary card. */
+export const CleanupPlan = ({
+  items,
+  cleaning,
+  onClean,
+  onNavigateTab,
+  initialOpenLane,
+}: CleanupPlanProps) => {
   const [selected, setSelected] = useState(() => defaultSelection(items));
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [openLanes, setOpenLanes] = useState<Set<CleanLane>>(() =>
+    initialExpandedLanes(items, initialOpenLane),
+  );
+  const [openDetails, setOpenDetails] = useState<Set<string>>(new Set());
   const [live, setLive] = useState<LiveCleanEvents>({});
   const [quittingId, setQuittingId] = useState<string | null>(null);
 
@@ -88,9 +105,10 @@ export const CleanupPlan = ({ items, cleaning, onClean, onNavigateTab }: Cleanup
 
   const reclaimable = items.filter(isCleanable).reduce((n, i) => n + i.bytes, 0);
   const total = selectedTotal(items, selected);
+  const selectedCount = items.filter((i) => selected.has(i.id) && isCleanable(i)).length;
 
-  const toggleSet = (id: string, setter: React.Dispatch<React.SetStateAction<Set<string>>>) => {
-    setter((prev) => {
+  const toggleDetail = (id: string) => {
+    setOpenDetails((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -98,26 +116,17 @@ export const CleanupPlan = ({ items, cleaning, onClean, onNavigateTab }: Cleanup
     });
   };
 
-  const same = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
-    a.size > 0 && a.size === b.size && [...a].every((x) => b.has(x));
+  const toggleLaneOpen = (lane: CleanLane) => {
+    setOpenLanes((prev) => {
+      const next = new Set(prev);
+      if (next.has(lane)) next.delete(lane);
+      else next.add(lane);
+      return next;
+    });
+  };
+
   const recommended = defaultSelection(items);
   const everything = cleanableIds(items);
-  const shortcuts = [
-    {
-      label: 'Recommended',
-      hint: 'Everything that comes back on its own. Unused Docker images stay unticked: you may still want them.',
-      bytes: selectedTotal(items, recommended),
-      active: same(selected, recommended),
-      onClick: () => setSelected(recommended),
-    },
-    {
-      label: 'Everything',
-      hint: 'Every item that can be cleaned right now, including unused Docker images.',
-      bytes: selectedTotal(items, everything),
-      active: same(selected, everything),
-      onClick: () => setSelected(everything),
-    },
-  ];
 
   const handleQuitAndClean = async (item: CleanItem) => {
     const appName =
@@ -144,24 +153,16 @@ export const CleanupPlan = ({ items, cleaning, onClean, onNavigateTab }: Cleanup
     }
   };
 
-  // Group items by safety class
-  const groupedItems: Record<GroupKey, CleanItem[]> = {
-    safe_cache: [],
-    rebuildable: [],
-    container_vm: [],
-    personal: [],
+  const groupedItems: Record<CleanLane, CleanItem[]> = {
+    safe: [],
+    rebuild: [],
+    yours: [],
   };
-
   for (const item of items) {
-    groupedItems[resolveGroupKey(item)].push(item);
+    groupedItems[cleanLane(item)].push(item);
   }
 
-  // Pre-clean impact summary calculations
-  const selectedItems = items.filter((i) => selected.has(i.id));
-  const rebuildItems = selectedItems.filter((i) => resolveGroupKey(i) === 'rebuildable');
-  const rebuildBytes = rebuildItems.reduce((acc, i) => acc + i.bytes, 0);
-
-  const toggleGroup = (groupItems: CleanItem[]) => {
+  const toggleGroup = (laneKey: CleanLane, groupItems: CleanItem[]) => {
     const cleanableGroupIds = groupItems.filter(isCleanable).map((i) => i.id);
     const allSelected =
       cleanableGroupIds.length > 0 && cleanableGroupIds.every((id) => selected.has(id));
@@ -175,141 +176,213 @@ export const CleanupPlan = ({ items, cleaning, onClean, onNavigateTab }: Cleanup
       }
       return next;
     });
+    if (!allSelected) {
+      setOpenLanes((prev) => new Set(prev).add(laneKey));
+    }
   };
 
   return (
-    <div className="space-y-4">
-      {/* Pre-Clean Impact Summary */}
-      <div className="rounded-lg border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ember/10 text-ember">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-fg">
-                Pre-Clean Impact Analysis ·{' '}
-                <span className="font-semibold text-fg">{formatBytes(total)}</span> selected
-              </p>
-              <p className="text-xs text-fg-muted">
-                {rebuildBytes > 0 ? (
-                  <span>
-                    ~{formatBytes(rebuildBytes)} will be re-downloaded or recompiled across{' '}
-                    {rebuildItems.length} toolchain{rebuildItems.length === 1 ? '' : 's'} on
-                    subsequent builds.
-                  </span>
-                ) : (
-                  <span>Zero rebuild cost — all selected items are safe caches.</span>
-                )}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-fg-subtle">
-            <Layers className="h-4 w-4" />
-            <span>Source code & git branches strictly protected</span>
-          </div>
-        </div>
-      </div>
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      {/* Left: Three collapsible safety-lane cards */}
+      <div className="min-w-0 flex-1 space-y-4">
+        {GROUPS.map((grp) => {
+          const groupList = groupedItems[grp.key];
+          if (groupList.length === 0) return null;
 
-      <Card
-        title="Cleanup plan"
-        aside={
-          <span className="text-xs text-fg-subtle">
-            Categorized by safety class · live skip re-checking
-          </span>
-        }
-      >
-        <ShortcutBar
-          label="One click:"
-          shortcuts={shortcuts}
-          onClear={selected.size > 0 && !cleaning ? () => setSelected(new Set()) : undefined}
-          className="border-b border-hairline px-5 py-2.5"
-        />
+          const sortedList = [...groupList].sort(
+            (a, b) => Number(isCleanable(b)) - Number(isCleanable(a)) || b.bytes - a.bytes,
+          );
+          const groupCleanable = sortedList.filter(isCleanable);
+          const groupTotal = groupCleanable.reduce((acc, i) => acc + i.bytes, 0);
+          const groupSelectedBytes = sortedList
+            .filter((i) => selected.has(i.id) && isCleanable(i))
+            .reduce((acc, i) => acc + i.bytes, 0);
+          const allGroupSelected =
+            groupCleanable.length > 0 && groupCleanable.every((i) => selected.has(i.id));
+          const isOpen = openLanes.has(grp.key);
+          const Icon = grp.icon;
 
-        <div className="divide-y divide-border">
-          {GROUPS.map((grp) => {
-            const groupList = groupedItems[grp.key];
-            if (groupList.length === 0) return null;
+          return (
+            <section key={grp.key} className="flex flex-col rounded-[24px] p-2 shadow-edge glass">
+              <div className="flex flex-wrap items-center gap-3.5 px-3.5 py-3">
+                <span
+                  className={cn(
+                    'flex size-10 shrink-0 items-center justify-center rounded-full',
+                    grp.iconWrap,
+                  )}
+                  aria-hidden
+                >
+                  <Icon className="size-[18px]" />
+                </span>
 
-            // Sort within group: cleanable first, then size descending
-            const sortedList = [...groupList].sort(
-              (a, b) => Number(isCleanable(b)) - Number(isCleanable(a)) || b.bytes - a.bytes,
-            );
-
-            const groupCleanable = sortedList.filter(isCleanable);
-            const groupTotal = groupList.reduce((acc, i) => acc + i.bytes, 0);
-            const groupSelectedCount = sortedList.filter((i) => selected.has(i.id)).length;
-            const allGroupSelected =
-              groupCleanable.length > 0 && groupCleanable.every((i) => selected.has(i.id));
-
-            return (
-              <div key={grp.key} className="py-2">
-                {/* Group Header */}
-                <div className="bg-panel/50 flex flex-wrap items-center justify-between gap-3 px-5 py-2">
-                  <div className="flex items-center gap-2.5">
-                    <Checkbox
-                      ariaLabel={`Select all in ${grp.title}`}
-                      checked={allGroupSelected}
-                      disabled={groupCleanable.length === 0 || cleaning}
-                      onChange={() => toggleGroup(sortedList)}
-                    />
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-fg">{grp.title}</span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${grp.badgeColor}`}
-                      >
-                        {grp.badge}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-fg-subtle">
-                      {groupSelectedCount}/{groupList.length} items
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-display text-[17px] font-semibold text-fg">
+                    {grp.title}{' '}
+                    <span className="font-normal text-fg-muted tabular-nums">
+                      · {formatBytes(groupTotal)}
                     </span>
-                    <span className="text-xs font-medium text-fg-muted tabular-nums">
-                      {formatBytes(groupTotal)}
-                    </span>
-                  </div>
+                  </h3>
+                  <p className="mt-0.5 text-[13px] text-fg-muted">{grp.description}</p>
                 </div>
-                <p className="px-5 py-1 text-xs text-fg-subtle">{grp.description}</p>
 
-                <ul className="divide-y divide-border/60">
+                {groupCleanable.length > 0 && (
+                  <Button
+                    variant="glass"
+                    size="sm"
+                    disabled={cleaning}
+                    onClick={() => toggleGroup(grp.key, sortedList)}
+                  >
+                    {allGroupSelected ? 'Untick all' : 'Tick all'}
+                  </Button>
+                )}
+
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-label={`${isOpen ? 'Hide' : 'Show'} ${grp.title}`}
+                  onClick={() => toggleLaneOpen(grp.key)}
+                  className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg transition-colors hover:bg-list focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <ChevronDown
+                    className={cn('size-5 transition-transform', isOpen && 'rotate-180')}
+                    aria-hidden
+                  />
+                </button>
+              </div>
+
+              {isOpen ? (
+                <ul className="space-y-0.5">
                   {sortedList.map((item) => (
                     <CleanupPlanRow
                       key={item.id}
                       item={item}
                       live={live[item.id]}
                       selected={selected.has(item.id)}
-                      expanded={open.has(item.id)}
+                      expanded={openDetails.has(item.id)}
                       cleaning={cleaning}
-                      onToggleSelect={(id) => toggleSet(id, setSelected)}
-                      onToggleExpand={(id) => toggleSet(id, setOpen)}
+                      onToggleSelect={(id) =>
+                        setSelected((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(id)) next.delete(id);
+                          else next.add(id);
+                          return next;
+                        })
+                      }
+                      onToggleExpand={toggleDetail}
                       onQuitAndClean={handleQuitAndClean}
                       quitting={quittingId === item.id}
                       onNavigateTab={onNavigateTab}
                     />
                   ))}
                 </ul>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => toggleLaneOpen(grp.key)}
+                  className="mx-3 mb-2 ml-[68px] cursor-pointer text-left text-[13px] text-fg-muted underline hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  Show {groupList.length} {groupList.length === 1 ? 'item' : 'items'}
+                  {groupSelectedBytes > 0 ? ` · ${formatBytes(groupSelectedBytes)} ticked` : ''}
+                </button>
+              )}
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Right: Sticky summary & safety assurances */}
+      <aside className="flex w-full shrink-0 flex-col gap-4 rounded-[28px] p-6 shadow-edge glass lg:sticky lg:top-4 lg:w-[340px]">
+        <div>
+          <div className="text-sm text-fg-muted">You will get back</div>
+          <div className="mt-0.5 font-display text-[42px] leading-[1.1] font-semibold tracking-tight text-fg tabular-nums">
+            {formatBytes(total)}
+          </div>
+          <div className="mt-1 text-[13px] text-fg-muted tabular-nums">
+            {selectedCount === 0
+              ? 'Nothing ticked yet'
+              : `${selectedCount} ${selectedCount === 1 ? 'item' : 'items'} ticked of ${formatBytes(reclaimable)}`}
+          </div>
+        </div>
+
+        {/* Per-lane ticked breakdown */}
+        <div className="flex flex-col gap-2">
+          {GROUPS.map((grp) => {
+            const laneBytes = groupedItems[grp.key]
+              .filter((i) => selected.has(i.id) && isCleanable(i))
+              .reduce((acc, i) => acc + i.bytes, 0);
+            return (
+              <div key={grp.key} className="flex items-center gap-2.5 text-sm">
+                <span className={cn('size-2 shrink-0 rounded-full', grp.dot)} aria-hidden />
+                <span className="flex-1 text-fg-muted">{grp.title}</span>
+                <span className="text-fg tabular-nums">{formatBytes(laneBytes)}</span>
               </div>
             );
           })}
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3">
-          <p className="text-sm text-fg-muted tabular-nums">
-            Selected <span className="font-semibold text-fg">{formatBytes(total)}</span> of{' '}
-            {formatBytes(reclaimable)} reclaimable
-          </p>
+        {/* One-click quick selections */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
+            variant="glass"
             size="sm"
-            disabled={total === 0 || cleaning}
-            onClick={() => onClean([...selected])}
+            disabled={cleaning}
+            onClick={() => setSelected(recommended)}
           >
-            {cleaning ? <Spinner className="text-current" /> : <Sparkles className="h-4 w-4" />}
-            Clean selected…
+            Recommended
           </Button>
-        </footer>
-      </Card>
+          <Button
+            variant="glass"
+            size="sm"
+            disabled={cleaning}
+            onClick={() => setSelected(everything)}
+          >
+            Everything
+          </Button>
+          {selected.size > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={cleaning}
+              onClick={() => setSelected(new Set())}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+
+        <div className="h-px bg-hairline" />
+
+        {/* Safety guarantees */}
+        <div className="flex flex-col gap-2.5 text-[13px] leading-snug text-fg-muted">
+          <div className="flex gap-2.5">
+            <Trash2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+            <span>Your own files go to the Trash, so you can put them back</span>
+          </div>
+          <div className="flex gap-2.5">
+            <Lock className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+            <span>Source code, .git and .env are never touched</span>
+          </div>
+          <div className="flex gap-2.5">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+            <span>Apps in use are checked again just before</span>
+          </div>
+        </div>
+
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          disabled={total === 0 || cleaning}
+          onClick={() => onClean([...selected])}
+        >
+          {cleaning ? <Spinner className="text-current" /> : <Sparkles className="size-4" />}
+          Clean selected…
+        </Button>
+
+        <p className="text-center text-xs text-fg-muted">
+          You will see the full list once more before anything happens
+        </p>
+      </aside>
     </div>
   );
 };

@@ -128,7 +128,7 @@ fn device_name() -> String {
 
 /// Backend envelope → data. License rejections become `Forbidden` (the caller
 /// may drop the activation); everything else is transient and keeps it.
-fn parse_response(body: &str) -> AppResult<Value> {
+pub(crate) fn parse_response(body: &str) -> AppResult<Value> {
     if body.trim().is_empty() {
         return Ok(Value::Null); // 204
     }
@@ -151,8 +151,13 @@ fn parse_response(body: &str) -> AppResult<Value> {
     )
 }
 
+/// The Stackroost API origin (a runtime `STACKROOST_API_URL` wins, for local testing).
+pub(crate) fn api_base() -> String {
+    std::env::var("STACKROOST_API_URL").unwrap_or_else(|_| API_URL.to_string())
+}
+
 fn api(path: &str, body: &Value) -> AppResult<Value> {
-    let base_url = std::env::var("STACKROOST_API_URL").unwrap_or_else(|_| API_URL.to_string());
+    let base_url = api_base();
     let host = base_url.split("://").nth(1).unwrap_or(&base_url);
     crate::core::net::check_outbound_allowed(host)?;
     // Body over stdin: the license key must not appear in the process list.
@@ -180,7 +185,7 @@ fn api(path: &str, body: &Value) -> AppResult<Value> {
     parse_response(&out.stdout_str)
 }
 
-fn app_version() -> &'static str {
+pub(crate) fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 

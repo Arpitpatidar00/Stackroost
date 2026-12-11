@@ -28,7 +28,7 @@ test.describe('Services › feature suite', () => {
     await app.goto('services');
     await services.expectLoaded();
 
-    await expect(page.getByText(/0 running/i).first()).toBeVisible();
+    await expect(page.getByText(/Nothing is running/i).first()).toBeVisible();
   });
 
   test('shows loading state while list_services is delayed', async ({ page, mock, app }) => {

@@ -26,6 +26,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenCommand }) => {
         <h1 className="sr-h-display truncate font-display text-2xl font-semibold tracking-tight text-fg">
           {title}
         </h1>
+        {currentNav?.hint && <p className="truncate text-sm text-fg-muted">{currentNav.hint}</p>}
       </div>
 
       {/* Action controls on right: Search pill, Theme toggle, Notifications */}

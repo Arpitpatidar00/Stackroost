@@ -63,6 +63,13 @@ function explorerReducer(state: ExplorerState, action: ExplorerAction): Explorer
   }
 }
 
+const LEGEND = [
+  { label: 'Safe to clear', color: 'var(--color-success)' },
+  { label: 'Rebuilds', color: 'var(--color-info)' },
+  { label: 'Yours', color: 'var(--color-warning)' },
+  { label: 'Protected', color: 'var(--muted-foreground)' },
+] as const;
+
 export const SpaceExplorer = ({ summary, onRescan, targetNodeId }: SpaceExplorerProps) => {
   const initialRoot = summary.homeId ?? summary.rootId;
   const [state, dispatch] = useReducer(explorerReducer, {
@@ -79,6 +86,7 @@ export const SpaceExplorer = ({ summary, onRescan, targetNodeId }: SpaceExplorer
       dispatch({ type: 'navigate', nodeId: targetNodeId });
     }
   }, [targetNodeId, state.currentNodeId]);
+
   const [hoveredNode, setHoveredNode] = useState<ExplorerNode | null>(null);
   const [hoverAnchor, setHoverAnchor] = useState<DOMRect | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -109,7 +117,6 @@ export const SpaceExplorer = ({ summary, onRescan, targetNodeId }: SpaceExplorer
   // Keyboard navigation for whole explorer
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept when focusing input
       if (
         document.activeElement instanceof HTMLInputElement ||
         document.activeElement instanceof HTMLSelectElement
@@ -157,93 +164,110 @@ export const SpaceExplorer = ({ summary, onRescan, targetNodeId }: SpaceExplorer
   const totalAllocated = parentNode ? parentNode.allocatedBytes : summary.indexedAllocatedBytes;
 
   return (
-    <div
-      ref={containerRef}
-      className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-edge"
-    >
-      {/* Header with Navigation & Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="flex min-w-0 items-center gap-2">
-          {state.history.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="explorer-back-btn"
-              onClick={handleBack}
-              className="gap-1 px-2 text-xs"
-              title="Go back (Backspace)"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </Button>
-          )}
-
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="truncate font-display text-base font-semibold text-fg">
-                {parentNode?.name || 'Storage Explorer'}
-              </h2>
-              <span className="font-mono text-xs text-fg-muted tabular-nums">
-                ({formatBytes(totalAllocated)})
-              </span>
+    <div ref={containerRef} className="space-y-5">
+      {/* Top card: Folder title, search, breadcrumbs, safety legend, and proportional treemap */}
+      <section className="space-y-4 rounded-[28px] p-5 shadow-edge glass">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {state.history.length > 0 && (
+              <Button
+                variant="glass"
+                size="icon"
+                data-testid="explorer-back-btn"
+                onClick={handleBack}
+                className="size-9 shrink-0"
+                title="Go back (Backspace)"
+                aria-label="Go back"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate font-display text-lg font-semibold text-fg">
+                  {parentNode?.name || 'Storage Explorer'}
+                </h2>
+                <span className="font-mono text-xs text-fg-muted tabular-nums">
+                  {formatBytes(totalAllocated)}
+                </span>
+              </div>
+              <NodeBreadcrumbs breadcrumbs={breadcrumbs} onJump={handleJump} />
             </div>
-            <NodeBreadcrumbs breadcrumbs={breadcrumbs} onJump={handleJump} />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex h-10 w-56 items-center gap-2 rounded-full border border-hairline bg-muted px-3.5 text-fg-muted focus-within:ring-2 focus-within:ring-ring sm:w-64">
+              <Search className="size-4 shrink-0" aria-hidden />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Find a file or folder"
+                aria-label="Find a file or folder"
+                className="min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
+              />
+            </label>
+
+            {onRescan && (
+              <Button
+                variant="glass"
+                size="icon"
+                onClick={onRescan}
+                className="size-10 shrink-0"
+                aria-label="Rescan folders"
+                title="Rescan folders"
+              >
+                <RotateCw className="size-4" />
+              </Button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-2 left-2 h-3.5 w-3.5 text-fg-subtle" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter items…"
-              className="h-7 w-36 rounded-md border border-border bg-background pr-2 pl-7 text-xs text-fg transition-all placeholder:text-fg-subtle focus:w-48 focus:ring-1 focus:ring-ring focus:outline-none"
-            />
-          </div>
+        {/* Safety color legend */}
+        <div className="flex flex-wrap items-center gap-4 text-xs text-fg-muted">
+          {LEGEND.map((item) => (
+            <span key={item.label} className="inline-flex items-center gap-1.5">
+              <span
+                className="size-2.5 rounded-[3px]"
+                style={{ backgroundColor: item.color }}
+                aria-hidden
+              />
+              {item.label}
+            </span>
+          ))}
+        </div>
 
-          {onRescan && (
-            <Button variant="ghost" size="sm" onClick={onRescan} className="h-7 px-2 text-xs">
-              <RotateCw className="h-3.5 w-3.5" />
+        {childrenQuery.isPending && !page ? (
+          <div className="flex h-[240px] items-center justify-center gap-2 text-sm text-fg-muted">
+            <Spinner className="h-4 w-4" /> Reading folder contents…
+          </div>
+        ) : childrenQuery.isError ? (
+          <div className="flex h-48 flex-col items-center justify-center gap-2 text-sm text-destructive">
+            <p>Failed to read folder contents.</p>
+            <Button variant="secondary" size="sm" onClick={() => childrenQuery.refetch()}>
+              Retry
             </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Main visualization grid: Treemap + ColumnBrowser */}
-      {childrenQuery.isPending && !page ? (
-        <div className="flex h-72 items-center justify-center gap-2 text-sm text-fg-muted">
-          <Spinner className="h-4 w-4" /> Reading folder contents…
-        </div>
-      ) : childrenQuery.isError ? (
-        <div className="flex h-48 flex-col items-center justify-center gap-2 text-sm text-destructive">
-          <p>Failed to read folder contents.</p>
-          <Button variant="secondary" size="sm" onClick={() => childrenQuery.refetch()}>
-            Retry
-          </Button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Treemap visualizer (7 cols on large screens) */}
-          <div className="lg:col-span-7">
-            <Treemap
-              nodes={children}
-              parentBytes={totalAllocated}
-              selectedId={selectedNode?.id ?? null}
-              hoveredId={hoveredNode?.id ?? null}
-              onSelect={(node) => {
-                setSelectedNode(node);
-                // Double click behavior handled in onDoubleClick or enter
-              }}
-              onHover={handleHover}
-            />
           </div>
+        ) : (
+          <Treemap
+            nodes={children}
+            parentBytes={totalAllocated}
+            selectedId={selectedNode?.id ?? null}
+            hoveredId={hoveredNode?.id ?? null}
+            onSelect={setSelectedNode}
+            onHover={handleHover}
+          />
+        )}
+      </section>
 
-          {/* Column browser (5 cols on large screens) */}
-          <div className="h-[380px] lg:col-span-5">
+      {/* Bottom 2-column Master-Detail: Largest-first list + Selected Node Inspector */}
+      {!childrenQuery.isPending && !childrenQuery.isError && (
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <div className="min-w-0 flex-1">
             <ColumnBrowser
               nodes={children}
+              parentName={parentNode?.name}
+              parentBytes={totalAllocated}
               totalChildren={page?.totalChildren ?? 0}
               hasMore={page?.hasMore ?? false}
               selectedId={selectedNode?.id ?? null}
@@ -259,11 +283,14 @@ export const SpaceExplorer = ({ summary, onRescan, targetNodeId }: SpaceExplorer
               loading={childrenQuery.isFetching}
             />
           </div>
+
+          {selectedNode && (
+            <div className="w-full shrink-0 lg:sticky lg:top-4 lg:w-[340px]">
+              <NodeActions node={selectedNode} onNavigate={handleNavigate} />
+            </div>
+          )}
         </div>
       )}
-
-      {/* Selected Node Action Bar */}
-      {selectedNode && <NodeActions node={selectedNode} />}
 
       {/* Floating Hover Card */}
       {hoveredNode && <NodeHoverCard node={hoveredNode} anchorRect={hoverAnchor} />}

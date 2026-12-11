@@ -213,6 +213,7 @@ export const CMD = {
   BLUEPRINT_APPLY_EXTENSIONS: 'blueprint_apply_extensions',
   APP_CHECK_UPDATE: 'app_check_update',
   APP_INSTALL_UPDATE: 'app_install_update',
+  APP_VERSION_POLICY: 'app_version_policy',
   DOMAINS_LOOKUP_DNS: 'domains_lookup_dns',
   DOMAINS_CHECK_SSL: 'domains_check_ssl',
   DOMAINS_CHECK_RDAP: 'domains_check_rdap',

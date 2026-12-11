@@ -5,7 +5,7 @@ test.describe('Storage › clean up', () => {
   test('cleans only the selected categories', async ({ page, mock, app }) => {
     await mock.reset('default');
     await app.goto('storage');
-    await page.getByRole('button', { name: 'Clean up', exact: true }).click();
+    await page.getByRole('button', { name: 'Free up space', exact: true }).click();
     await expect(page.getByRole('checkbox', { name: 'Clean npm cache' })).toBeChecked();
     await expect(
       page.getByRole('checkbox', { name: 'Clean Unused Docker images' }),
@@ -27,7 +27,7 @@ test.describe('Storage › clean up', () => {
   }) => {
     await mock.reset('default');
     await app.goto('storage');
-    await page.getByRole('button', { name: 'Clean up', exact: true }).click();
+    await page.getByRole('button', { name: 'Free up space', exact: true }).click();
     await mock.failNext(CMD.MACLEAN_CLEAN, { kind: 'cancelled', message: 'dismissed' });
 
     await page.getByRole('button', { name: 'Clean selected…' }).click();
@@ -46,7 +46,7 @@ test.describe('Storage › clean up', () => {
     consoleGuard.allow(/npm cache locked/);
     await mock.reset('default');
     await app.goto('storage');
-    await page.getByRole('button', { name: 'Clean up', exact: true }).click();
+    await page.getByRole('button', { name: 'Free up space', exact: true }).click();
     await mock.failNext(CMD.MACLEAN_CLEAN, { kind: 'busy', message: 'npm cache locked' });
 
     await page.getByRole('button', { name: 'Clean selected…' }).click();

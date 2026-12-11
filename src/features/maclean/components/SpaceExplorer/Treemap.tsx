@@ -15,8 +15,8 @@ export const Treemap = ({
 }: TreemapProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>({
-    width: 600,
-    height: 380,
+    width: 800,
+    height: 240,
   });
 
   useEffect(() => {
@@ -66,7 +66,7 @@ export const Treemap = ({
     return (
       <div
         ref={containerRef}
-        className="flex h-64 w-full items-center justify-center rounded-lg border border-dashed border-border p-6 text-sm text-fg-muted"
+        className="flex h-[220px] w-full items-center justify-center rounded-[20px] border border-dashed border-border p-6 text-sm text-fg-muted"
       >
         Folder is empty or unallocated.
       </div>
@@ -76,7 +76,7 @@ export const Treemap = ({
   return (
     <div
       ref={containerRef}
-      className={`relative h-[380px] w-full overflow-hidden rounded-lg border border-border bg-card/40 ${className ?? ''}`}
+      className={`relative h-[240px] w-full overflow-hidden rounded-[20px] ${className ?? ''}`}
     >
       <svg
         width="100%"
@@ -88,8 +88,8 @@ export const Treemap = ({
           const isSelected = selectedId === r.node.id;
           const isHovered = hoveredId === r.node.id;
           const color = SAFETY_COLORS[r.node.safety];
-          const showLabel = r.w >= 50 && r.h >= 24;
-          const showSub = r.w >= 70 && r.h >= 40;
+          const showLabel = r.w >= 54 && r.h >= 28;
+          const showSub = r.w >= 72 && r.h >= 48;
 
           return (
             <g
@@ -108,34 +108,34 @@ export const Treemap = ({
               className="cursor-pointer transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <rect
-                x={r.x + 1}
-                y={r.y + 1}
-                width={Math.max(0, r.w - 2)}
-                height={Math.max(0, r.h - 2)}
-                rx={3}
+                x={r.x + 2}
+                y={r.y + 2}
+                width={Math.max(0, r.w - 4)}
+                height={Math.max(0, r.h - 4)}
+                rx={12}
                 fill={color}
-                fillOpacity={isSelected ? 0.35 : isHovered ? 0.25 : 0.15}
-                stroke={color}
-                strokeWidth={isSelected ? 2 : isHovered ? 1.5 : 0.8}
-                strokeOpacity={isSelected ? 1 : isHovered ? 0.8 : 0.4}
+                fillOpacity={isSelected ? 0.42 : isHovered ? 0.32 : 0.22}
+                stroke={isSelected ? 'var(--foreground)' : color}
+                strokeWidth={isSelected ? 2 : isHovered ? 1.5 : 1}
+                strokeOpacity={isSelected ? 0.95 : isHovered ? 0.85 : 0.45}
               />
               {showLabel && (
                 <text
-                  x={r.x + 6}
-                  y={r.y + 16}
-                  fontSize={11}
+                  x={r.x + 12}
+                  y={r.y + 24}
+                  fontSize={13}
                   fontWeight={600}
                   fill="currentColor"
                   className="pointer-events-none fill-foreground font-sans select-none"
                 >
-                  {truncateText(r.node.name, Math.floor((r.w - 12) / 7))}
+                  {truncateText(r.node.name, Math.floor((r.w - 22) / 7.5))}
                 </text>
               )}
               {showSub && (
                 <text
-                  x={r.x + 6}
-                  y={r.y + 30}
-                  fontSize={10}
+                  x={r.x + 12}
+                  y={r.y + 42}
+                  fontSize={11}
                   fill="currentColor"
                   className="pointer-events-none fill-muted-foreground font-mono select-none"
                 >

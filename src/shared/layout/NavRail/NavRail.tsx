@@ -3,9 +3,10 @@ import { useAppDispatch, useAppSelector } from '@/shared/state/hooks';
 import { setActiveTab, type Tab } from '@/shared/state/uiSlice';
 import { HOME_NAV, hubOfTab, useModuleEnabled, useVisibleHubs } from '@/shared/modules';
 import { Mark } from '@/shared/ui/Logo';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { cn } from '@/shared/lib/cn';
 
+/** Icon with its name underneath: the label is always visible, so nobody has
+ * to hover to learn what a hub is. */
 const RailButton = ({
   label,
   icon: Icon,
@@ -19,28 +20,33 @@ const RailButton = ({
   badge?: boolean;
   onClick: () => void;
 }) => (
-  <Tooltip label={label} side="right">
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      aria-current={active ? 'page' : undefined}
+  <button
+    type="button"
+    onClick={onClick}
+    aria-current={active ? 'page' : undefined}
+    className={cn(
+      'group flex w-full cursor-pointer flex-col items-center gap-1 rounded-xl pt-1 pb-1.5 text-[11px] leading-tight transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      active ? 'font-semibold text-fg' : 'text-sidebar-foreground hover:text-fg',
+    )}
+  >
+    <span
       className={cn(
-        'sr-rail__btn relative flex size-11 cursor-pointer items-center justify-center rounded-full text-sidebar-foreground transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'relative flex h-8 w-11 items-center justify-center rounded-full transition-colors',
         active
-          ? 'is-on bg-sidebar-primary text-sidebar-primary-foreground shadow-ring-ember'
-          : 'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+          ? 'bg-sidebar-primary text-sidebar-primary-foreground shadow-ring-ember'
+          : 'group-hover:bg-sidebar-accent group-hover:text-sidebar-accent-foreground',
       )}
     >
-      <Icon className="size-5 shrink-0" />
+      <Icon className="size-5 shrink-0" aria-hidden />
       {badge && (
-        <span className="sr-rail__badge absolute top-2 right-2 size-2 rounded-full bg-ember" />
+        <span className="absolute top-0.5 right-1.5 size-2 rounded-full bg-ember" aria-hidden />
       )}
-    </button>
-  </Tooltip>
+    </span>
+    <span className="line-clamp-2 max-w-full px-0.5 text-center break-words">{label}</span>
+  </button>
 );
 
-/** One icon per hub (PLAN F.1) — the pages inside a hub are tabs (`HubTabs`). */
+/** One entry per hub (PLAN F.1) — the pages inside a hub are tabs (`HubTabs`). */
 export const NavRail = () => {
   const activeTab = useAppSelector((s) => s.ui.activeTab);
   const lastTabByHub = useAppSelector((s) => s.ui.lastTabByHub);
@@ -54,10 +60,9 @@ export const NavRail = () => {
   return (
     <nav
       aria-label="Main Navigation"
-      className="sr-rail z-30 flex min-h-0 w-16 flex-1 shrink-0 flex-col items-center gap-5 rounded-2xl bg-sidebar/80 p-2.5 shadow-float glass select-none"
+      className="sr-rail z-30 flex min-h-0 w-[76px] flex-1 shrink-0 flex-col items-center gap-3 rounded-2xl bg-sidebar/80 px-1.5 py-3 shadow-float glass select-none"
     >
-      {/* Brand Mark at top */}
-      <div className="flex items-center justify-center pt-2 pb-1">
+      <div className="flex items-center justify-center pt-1">
         <button
           type="button"
           onClick={() => select('home')}
@@ -68,14 +73,13 @@ export const NavRail = () => {
         </button>
       </div>
 
-      <div className="sr-rail__items flex w-full flex-col items-center gap-2">
+      <div className="flex w-full flex-col items-center gap-1">
         <RailButton
           label={HOME_NAV.label}
           icon={HOME_NAV.icon}
           active={activeTab === 'home'}
           onClick={() => select('home')}
         />
-        <div className="my-1 h-px w-6 bg-border/60" aria-hidden="true" />
         {hubs.map((hub) => {
           const remembered = lastTabByHub[hub.id];
           const target = hub.tabs.find((t) => t.tab === remembered)?.tab ?? hub.tabs[0].tab;
@@ -92,7 +96,7 @@ export const NavRail = () => {
         })}
       </div>
 
-      <div className="sr-rail__foot mt-auto flex w-full flex-col items-center gap-2 border-t border-hairline pt-2">
+      <div className="mt-auto flex w-full flex-col items-center border-t border-hairline pt-2">
         <RailButton
           label="Settings"
           icon={Settings}

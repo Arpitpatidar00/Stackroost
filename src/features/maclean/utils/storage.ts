@@ -27,3 +27,31 @@ export function selectedTotal(items: CleanItem[], selected: Set<string>): number
 export function mapShares(r: StorageReport) {
   return r.map.map((m) => ({ ...m, share: pct(m.bytes, r.disk.usedBytes) }));
 }
+
+/** The three lanes cleanup is sorted into, by how safe removal is. */
+export type CleanLane = 'safe' | 'rebuild' | 'yours';
+
+export function cleanLane(item: CleanItem): CleanLane {
+  const sc = item.safetyClass;
+  if (sc === 'safe_cache') return 'safe';
+  if (sc === 'personal' || sc === 'ai_model') return 'yours';
+  return 'rebuild';
+}
+
+/** Reclaimable bytes and the cleanable ids in each lane. */
+export function laneTotals(
+  items: CleanItem[],
+): Record<CleanLane, { bytes: number; ids: string[] }> {
+  const out: Record<CleanLane, { bytes: number; ids: string[] }> = {
+    safe: { bytes: 0, ids: [] },
+    rebuild: { bytes: 0, ids: [] },
+    yours: { bytes: 0, ids: [] },
+  };
+  for (const i of items) {
+    if (!isCleanable(i)) continue;
+    const lane = out[cleanLane(i)];
+    lane.bytes += i.bytes;
+    lane.ids.push(i.id);
+  }
+  return out;
+}

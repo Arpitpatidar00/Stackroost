@@ -16,15 +16,8 @@ interface KnownViolation {
 }
 
 const KNOWN: Partial<Record<Tab, KnownViolation[]>> = {
-  home: [
-    { bug: 'BUG-A11Y-02', rule: 'scrollable-region-focusable', target: /^\.overflow-y-auto$/ },
-  ],
-  services: [
-    { bug: 'BUG-A11Y-03', rule: 'color-contrast', target: /^\.text-white\\\/70$/, theme: 'dark' },
-  ],
   domains: [{ bug: 'BUG-A11Y-04', rule: 'select-name', target: /select$/ }],
   backups: [
-    { bug: 'BUG-A11Y-05', rule: 'button-name', target: /hover\\:bg-accent\.px-3\\\.5$/ },
     {
       bug: 'BUG-A11Y-05',
       rule: 'select-name',
@@ -36,13 +29,6 @@ const KNOWN: Partial<Record<Tab, KnownViolation[]>> = {
       bug: 'BUG-A11Y-07',
       rule: 'button-name',
       target: /^\.hover\\:bg-muted\\\/20:nth-child\(\d\) > \.text-right > /,
-    },
-  ],
-  devices: [
-    {
-      bug: 'BUG-A11Y-11',
-      rule: 'button-name',
-      target: /^\.hover\\:text-accent-foreground\.px-3\\\.5\.h-8$/,
     },
   ],
   toolbox: [

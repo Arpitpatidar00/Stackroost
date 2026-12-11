@@ -51,16 +51,19 @@ pub async fn license_deactivate(app: AppHandle) -> AppResult<LicenseStatus> {
     .await
 }
 
-/// Opens the website's pricing or account page in the default browser.
+/// Opens the website's pricing, account or download page in the default browser
+/// (`download` is the fallback when an in-app update can't install).
 #[tauri::command]
 pub async fn license_open_website(page: String) -> AppResult<()> {
-    if !matches!(page.as_str(), "pricing" | "account") {
-        return Err(AppError::InvalidName("unknown page".into()));
-    }
+    let url = match page.as_str() {
+        "pricing" | "account" => format!("{WEBSITE_URL}/{page}"),
+        "download" => format!("{WEBSITE_URL}/#download"),
+        _ => return Err(AppError::InvalidName("unknown page".into())),
+    };
     blocking(move || {
         crate::core::exec::run(
             "/usr/bin/open",
-            &[format!("{WEBSITE_URL}/{page}")],
+            &[url],
             crate::core::exec::ExecOpts::default(),
         )?;
         Ok(())

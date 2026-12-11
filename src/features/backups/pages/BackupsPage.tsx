@@ -189,7 +189,13 @@ export const BackupsPage = () => {
             <FolderArchive className="h-4 w-4 text-success" />
             Backup Archives ({backups.length})
           </div>
-          <Button variant="ghost" size="sm" onClick={() => refetch()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Refresh backups"
+            title="Refresh"
+            onClick={() => refetch()}
+          >
             <RefreshCw className="h-3.5 w-3.5" />
           </Button>
         </div>

@@ -28,6 +28,15 @@ export function createDefaultState(): MockState {
       brewVersion: '6.0.10',
       maxPtys: 8,
     },
+    versionPolicy: {
+      currentVersion: '0.2.0',
+      minimumVersion: null,
+      latestVersion: null,
+      message: null,
+      updateRequired: false,
+      source: 'live',
+      fetchedAt: 0,
+    },
     license: {
       enforced: false,
       activated: false,

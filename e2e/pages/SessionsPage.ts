@@ -8,6 +8,6 @@ export class SessionsPage {
   }
 
   async expectLoaded(): Promise<void> {
-    await expect(this.page.getByRole('heading', { name: /Sessions/i }).first()).toBeVisible();
+    await expect(this.page.getByRole('heading', { name: /History/i }).first()).toBeVisible();
   }
 }

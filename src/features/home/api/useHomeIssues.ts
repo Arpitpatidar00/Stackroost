@@ -9,7 +9,7 @@ import { portsSchema } from '@/features/ports/api/ports.schema';
 import { uptimeMonitorSchema } from '@/features/domains/api/domains.schema';
 import { memorySchema } from '@/features/maclean/api/maclean.schema';
 import type { RemoteState, HostSnapshot } from '@/features/remote/api/remote.schema';
-import { collectIssues } from './homeIssues';
+import { collectCards, collectIssues } from './homeIssues';
 
 const diskSchema = z.object({ freeBytes: z.number(), totalBytes: z.number() }).nullable();
 const POLL_MS = 30_000;
@@ -64,18 +64,21 @@ export function useHomeIssues() {
     return (snap?.findings ?? []).map((f) => ({ ...f, hostId: h.id, host: h.label }));
   });
 
-  const issues = collectIssues({
+  const inputs = {
     services: enabled.includes('homebrew') ? services.data : undefined,
     disk: disk.data,
     memory: enabled.includes('maclean') ? memory.data : undefined,
     monitors: enabled.includes('domains') ? monitors.data : undefined,
     ports: enabled.includes('ports') ? ports.data : undefined,
     serverFindings,
-  });
+  };
+  const issues = collectIssues(inputs);
+  const cards = collectCards({ ...inputs, serverCount: hosts.length });
 
   const isLoading = [services, disk, memory, monitors, ports].some((q) => q.isLoading);
   return {
     issues,
+    cards,
     isLoading,
     checkedServers: hosts.filter((h) => qc.getQueryData(['remote', 'snapshot', h.id])).length,
   };

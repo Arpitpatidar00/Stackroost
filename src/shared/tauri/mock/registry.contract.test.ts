@@ -7,7 +7,7 @@ import { GOLDEN_FIXTURES } from './scenarios/default';
 import { resetMockState } from './state';
 import type { ScenarioName } from './types';
 
-const SCENARIOS: ScenarioName[] = ['default', 'empty', 'errors', 'locked', 'large'];
+const SCENARIOS: ScenarioName[] = ['default', 'empty', 'errors', 'locked', 'large', 'outdated'];
 
 describe('mock registry contract', () => {
   it('covers 100% of CMD entries', () => {

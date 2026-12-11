@@ -5,6 +5,7 @@ import { createEmptyState } from './empty';
 import { createErrorsState } from './errors';
 import { createLargeState } from './large';
 import { createLockedState } from './locked';
+import { createOutdatedState } from './outdated';
 
 export function buildScenario(name: ScenarioName): MockState {
   switch (name) {
@@ -16,6 +17,8 @@ export function buildScenario(name: ScenarioName): MockState {
       return createLockedState();
     case 'large':
       return createLargeState();
+    case 'outdated':
+      return createOutdatedState();
     case 'default':
     default:
       return createDefaultState();

@@ -25,7 +25,10 @@ export const CleanupPlanRow = ({
 
   return (
     <li
-      className={cn('hover:bg-card-hover/40 px-5 py-2.5 transition-colors', !can && 'opacity-75')}
+      className={cn(
+        'rounded-2xl px-3.5 py-2.5 transition-colors hover:bg-list',
+        !can && 'opacity-70',
+      )}
     >
       <div className="flex items-center gap-3">
         <Checkbox
@@ -35,15 +38,15 @@ export const CleanupPlanRow = ({
           onChange={() => onToggleSelect(item.id)}
         />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm text-fg">{item.label}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-[15px] font-medium text-fg">{item.label}</span>
             {item.detail.length > 0 && (
               <button
                 type="button"
                 aria-expanded={expanded}
                 aria-label={`What's in ${item.label}`}
                 onClick={() => onToggleExpand(item.id)}
-                className="hover:bg-card-hover rounded p-0.5 text-fg-subtle hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-ember"
+                className="cursor-pointer rounded p-0.5 text-fg-subtle hover:bg-muted hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <ChevronRight
                   className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-90')}
@@ -54,7 +57,7 @@ export const CleanupPlanRow = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('devices')}
-                className="bg-panel inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-fg-subtle hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-ember"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-fg-muted hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 title="Manage simulators and devices in Devices"
               >
                 <ExternalLink className="h-2.5 w-2.5" /> Devices
@@ -64,17 +67,17 @@ export const CleanupPlanRow = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab('services')}
-                className="bg-panel inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-fg-subtle hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-ember"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-fg-muted hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 title="Manage Docker in Services"
               >
                 <ExternalLink className="h-2.5 w-2.5" /> Services
               </button>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-2 text-xs text-fg-subtle">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] text-fg-muted">
             {item.note && <span>{item.note}</span>}
             {item.rebuildCost && (
-              <span className="text-[11px] text-fg-muted italic">· {item.rebuildCost}</span>
+              <span className="text-xs text-fg-subtle italic">· {item.rebuildCost}</span>
             )}
           </div>
         </div>
@@ -86,7 +89,7 @@ export const CleanupPlanRow = ({
             quitting={quitting}
           />
         </div>
-        <span className="w-20 shrink-0 text-right text-sm text-fg-muted tabular-nums">
+        <span className="min-w-[72px] shrink-0 text-right text-[15px] font-medium text-fg tabular-nums">
           {item.bytes > 0 ? formatBytes(item.bytes) : '—'}
         </span>
       </div>

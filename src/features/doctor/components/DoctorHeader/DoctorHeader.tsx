@@ -30,31 +30,29 @@ export const DoctorHeader = ({
   };
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
-      <div>
-        <h1 className="text-lg font-semibold text-fg">Doctor</h1>
-        <p className="text-sm text-fg-muted tabular-nums">{subtitle}</p>
-      </div>
-      <div className="flex items-center gap-2">
+    <header className="flex flex-wrap items-center justify-between gap-3 pb-3">
+      <p className="text-sm text-fg-muted tabular-nums">{subtitle}</p>
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="ghost"
-          size="icon"
-          aria-label="History"
+          size="sm"
           title="Every change the app has made"
           onClick={onOpenJournal}
         >
           <History className="h-4 w-4" />
+          Past changes
         </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Export report"
-          title="Save a markdown report to the Desktop"
-          disabled={findings.length === 0}
-          onClick={exportReport}
-        >
-          <Download className="h-4 w-4" />
-        </Button>
+        {findings.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Save a markdown report to the Desktop"
+            onClick={exportReport}
+          >
+            <Download className="h-4 w-4" />
+            Save report
+          </Button>
+        )}
         {scanning || deepScanning ? (
           <Button variant="dangerOutline" onClick={deepScanning ? onCancelDeepScan : onCancelScan}>
             <X className="h-4 w-4" />
@@ -66,14 +64,14 @@ export const DoctorHeader = ({
               <Button
                 variant="secondary"
                 onClick={onDeepScan}
-                title="Slow: the full scan plus node_modules and dev caches"
+                title="Slower: also sweeps node_modules and dev caches"
               >
                 <HardDrive className="h-4 w-4" />
-                Deep scan
+                Deep check
               </Button>
               <Button onClick={onScan}>
                 <Stethoscope className="h-4 w-4" />
-                Scan
+                Check again
               </Button>
             </>
           )

@@ -30,5 +30,5 @@ export const useRefreshLicense = () =>
 export const useDeactivateLicense = () =>
   useLicenseMutation<void>(() => ipc(CMD.LICENSE_DEACTIVATE, undefined, licenseStatusSchema));
 
-export const openLicenseWebsite = (page: 'pricing' | 'account') =>
+export const openLicenseWebsite = (page: 'pricing' | 'account' | 'download') =>
   ipcVoid(CMD.LICENSE_OPEN_WEBSITE, { page });
