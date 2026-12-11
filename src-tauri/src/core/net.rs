@@ -158,7 +158,7 @@ fn staging_destinations() -> Vec<NetDestination> {
     }
     vec![NetDestination {
         id: "license_api_staging".into(),
-        host_pattern: "api-staging.stackroost.dev".into(),
+        host_pattern: "stackroost-api-staging.arpitpatidarappi01.workers.dev".into(),
         purpose: "Staging licence and update-policy server (development builds only)".into(),
         module: "license".into(),
         outbound: true,
@@ -246,11 +246,14 @@ mod tests {
     #[test]
     fn staging_api_only_in_debug_builds() {
         assert_eq!(
-            is_destination_allowed("api-staging.stackroost.dev"),
+            is_destination_allowed("stackroost-api-staging.arpitpatidarappi01.workers.dev"),
             cfg!(debug_assertions)
         );
         // Never a wildcard: other subdomains stay blocked.
         assert!(!is_destination_allowed("evil.stackroost.dev"));
+        assert!(!is_destination_allowed(
+            "evil.arpitpatidarappi01.workers.dev"
+        ));
     }
 
     #[test]

@@ -2,10 +2,10 @@
 
 All three repos use the same two long-lived branches:
 
-| Branch    | Backend                                       | Website                                   | Desktop app                                                         |
-| --------- | --------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------- |
-| `staging` | deploys `api-staging.stackroost.dev`          | deploys `staging.stackroost.dev`          | QA `.dmg` (debug, staging endpoints) as a run artifact              |
-| `main`    | deploys `api.stackroost.dev` (after approval) | deploys `stackroost.dev` (after approval) | if the version is new: tag `v<version>` + signed, notarized release |
+| Branch    | Backend                                                                  | Website                                                                  | Desktop app                                                         |
+| --------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `staging` | deploys `stackroost-api-staging.arpitpatidarappi01.workers.dev`          | deploys `stackroost-web-staging.arpitpatidarappi01.workers.dev`          | QA `.dmg` (debug, staging endpoints) as a run artifact              |
+| `main`    | deploys `stackroost-api.arpitpatidarappi01.workers.dev` (after approval) | deploys `stackroost-web.arpitpatidarappi01.workers.dev` (after approval) | if the version is new: tag `v<version>` + signed, notarized release |
 
 Flow: feature branch → PR into `staging` (CI must pass) → merge → staging deploys → test →
 PR `staging` → `main` → merge → production deploys / app release.
@@ -29,7 +29,7 @@ automatically, set the repo variable `RELEASE_AUTO_PUBLISH=true`.
 **Staging QA builds** are debug builds. They run unlocked until a licence is activated, accept
 licences signed by the staging backend (repo variable `STAGING_LICENSE_PUBLIC_KEY` = the raw
 base64url line printed by stackroost-backend's `npm run keys:generate`), and declare
-`api-staging.stackroost.dev` in Settings → Privacy. Release builds never reach the staging host
+`stackroost-api-staging.arpitpatidarappi01.workers.dev` in Settings → Privacy. Release builds never reach the staging host
 (`core::net`, test `staging_api_only_in_debug_builds`). They're unsigned, so right-click → Open the
 first time.
 
