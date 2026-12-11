@@ -18,10 +18,20 @@ export const DEFAULT_MODULES: ModuleId[] = MODULES.filter((m) => !m.optIn).map((
 
 /** Belongs to no module on purpose — Settings stays reachable however the rest
  * is configured, so a bad choice is always recoverable from inside the app. */
-const SETTINGS_NAV: NavEntry = { tab: 'settings', label: 'Settings', icon: Settings };
+const SETTINGS_NAV: NavEntry = {
+  tab: 'settings',
+  label: 'Settings',
+  icon: Settings,
+  hint: 'Features, look, privacy and your license',
+};
 
 /** Home belongs to no module either: it summarises whichever ones are on. */
-export const HOME_NAV: NavEntry = { tab: 'home', label: 'Home', icon: House };
+export const HOME_NAV: NavEntry = {
+  tab: 'home',
+  label: 'Home',
+  icon: House,
+  hint: 'What needs you, and how everything else is doing',
+};
 
 /** Every reachable page for the enabled modules: Home, module pages in hub
  * order (registry order inside a hub), Settings last. */
@@ -75,6 +85,16 @@ export function availableModules(
   deps: { claudeInstalled: boolean },
 ): ModuleId[] {
   return enabled.filter((id) => isModuleAvailable(id, deps));
+}
+
+/** What the subscription lets the user keep on. Unknown (still loading) shows
+ * nothing, so locked modules never fire a call the Rust gate would reject. */
+export function licensedModules(
+  chosen: ModuleId[],
+  license: { enforced: boolean; modules: string[] } | undefined,
+): ModuleId[] {
+  if (!license) return [];
+  return license.enforced ? chosen.filter((id) => license.modules.includes(id)) : chosen;
 }
 
 /** Normalize the module list read off disk. `settings.json` is user-editable, so

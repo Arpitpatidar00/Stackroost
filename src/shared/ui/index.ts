@@ -20,5 +20,6 @@ export * from './Sparkline';
 export * from './Spinner';
 export * from './SplashScreen';
 export * from './StatusChip';
+export * from './StatusHero';
 export * from './Switch';
 export * from './Tooltip';

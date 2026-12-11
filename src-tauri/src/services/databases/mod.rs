@@ -1,23 +1,75 @@
 pub mod apfs;
 pub mod classifier;
 pub mod discovery;
+pub mod explorer;
 pub mod store;
+pub mod vault;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use tokio::sync::Semaphore;
+
+use std::collections::HashMap;
 
 pub struct DatabaseState {
     pub path: PathBuf,
     pub store: Mutex<store::DbStore>,
+    pub schema_semaphore: Arc<Semaphore>,
+    pub password_cache: Mutex<HashMap<String, String>>,
 }
 
 impl DatabaseState {
     pub fn load(path: PathBuf) -> Self {
         let parent = path.parent().unwrap_or(&path);
-        Self {
-            store: Mutex::new(store::DbStore::load(parent)),
-            path,
+        let store = store::DbStore::load(parent);
+        let vault_file = parent.join("local-db-vault.json");
+        let mut initial_passwords = vault::load_passwords(&vault_file);
+
+        // One-time migration: for any existing connection without a cached password,
+        // attempt to read it once from Keychain natively so existing connections
+        // are seamlessly migrated into local-db-vault.
+        let mut migrated = false;
+        for conn in &store.connections {
+            if !initial_passwords.contains_key(&conn.id) {
+                if let Ok(Some(pass)) =
+                    crate::core::keychain::get_password(&format!("db_conn_{}", conn.id))
+                {
+                    initial_passwords.insert(conn.id.clone(), pass);
+                    migrated = true;
+                }
+            }
         }
+        if migrated {
+            let _ = vault::save_passwords(&vault_file, &initial_passwords);
+        }
+
+        Self {
+            store: Mutex::new(store),
+            path,
+            schema_semaphore: Arc::new(Semaphore::new(3)),
+            password_cache: Mutex::new(initial_passwords),
+        }
+    }
+
+    pub fn save_password(&self, conn_id: &str, password: &str) {
+        if let Ok(mut cache) = self.password_cache.lock() {
+            cache.insert(conn_id.to_string(), password.to_string());
+            let parent = self.path.parent().unwrap_or(&self.path);
+            let vault_file = parent.join("local-db-vault.json");
+            let _ = vault::save_passwords(&vault_file, &cache);
+        }
+        // Best effort sync to Keychain
+        let _ = crate::core::keychain::set_password(&format!("db_conn_{conn_id}"), password);
+    }
+
+    pub fn remove_password(&self, conn_id: &str) {
+        if let Ok(mut cache) = self.password_cache.lock() {
+            cache.remove(conn_id);
+            let parent = self.path.parent().unwrap_or(&self.path);
+            let vault_file = parent.join("local-db-vault.json");
+            let _ = vault::save_passwords(&vault_file, &cache);
+        }
+        let _ = crate::core::keychain::delete_password(&format!("db_conn_{conn_id}"));
     }
 }
 
@@ -92,88 +144,28 @@ pub fn parse_mysql_tsv(stdout: &str) -> (Vec<String>, Vec<Vec<serde_json::Value>
     (columns, rows)
 }
 
-pub fn parse_psql_tables(stdout: &str, schema: &str) -> Vec<store::TableSummary> {
-    let mut tables = Vec::new();
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with('(')
-            || trimmed.contains("row")
-            || trimmed.starts_with("---")
-            || trimmed.starts_with("List of")
-            || (trimmed.contains("Schema") && trimmed.contains("Name"))
-        {
-            continue;
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        let mut name = trimmed.to_string();
-        let mut est_rows = 0;
-        let mut size = "—".to_string();
+    #[test]
+    fn test_schema_semaphore_capacity() {
+        let state = DatabaseState::load(PathBuf::from("/tmp/test-stackroost-db-store.json"));
+        assert_eq!(state.schema_semaphore.available_permits(), 3);
 
-        if trimmed.contains('|') {
-            let parts: Vec<&str> = trimmed.split('|').map(str::trim).collect();
-            if parts.len() >= 4 && parts[2].parse::<u64>().is_ok() {
-                name = parts[0].to_string();
-                est_rows = parts[2].parse().unwrap_or(0);
-                size = parts[3].to_string();
-            } else if parts.len() >= 2 {
-                name = parts[1].to_string();
-            } else {
-                name = parts[0].to_string();
-            }
-        } else if trimmed.contains(',') {
-            let parts = parse_csv_line(trimmed);
-            if parts.len() >= 4 {
-                name = parts[0].clone();
-                est_rows = parts[2].parse().unwrap_or(0);
-                size = parts[3].clone();
-            } else if !parts.is_empty() {
-                name = parts[0].clone();
-            }
-        }
+        // Can acquire up to 3 permits
+        let p1 = state.schema_semaphore.try_acquire().expect("permit 1");
+        let p2 = state.schema_semaphore.try_acquire().expect("permit 2");
+        let p3 = state.schema_semaphore.try_acquire().expect("permit 3");
+        assert_eq!(state.schema_semaphore.available_permits(), 0);
 
-        if !name.is_empty() {
-            tables.push(store::TableSummary {
-                name,
-                schema: schema.to_string(),
-                estimated_rows: est_rows,
-                size_pretty: size,
-            });
-        }
+        // 4th acquisition fails immediately without blocking
+        assert!(state.schema_semaphore.try_acquire().is_err());
+
+        // Dropping permits restores capacity
+        drop(p1);
+        drop(p2);
+        drop(p3);
+        assert_eq!(state.schema_semaphore.available_permits(), 3);
     }
-    tables
-}
-
-pub fn parse_mysql_tables(stdout: &str, schema: &str) -> Vec<store::TableSummary> {
-    let mut tables = Vec::new();
-    for line in stdout.lines().skip(1) {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        let parts: Vec<&str> = trimmed.split('\t').map(str::trim).collect();
-        if parts.len() >= 4 {
-            let name = parts[0];
-            let est_rows = parts[2].parse().unwrap_or(0);
-            let size = parts[3].to_string();
-            tables.push(store::TableSummary {
-                name: name.to_string(),
-                schema: parts[1].to_string(),
-                estimated_rows: est_rows,
-                size_pretty: size,
-            });
-        } else {
-            let name = parts[0];
-            if !name.is_empty() {
-                tables.push(store::TableSummary {
-                    name: name.to_string(),
-                    schema: schema.to_string(),
-                    estimated_rows: 0,
-                    size_pretty: "—".to_string(),
-                });
-            }
-        }
-    }
-    tables
 }

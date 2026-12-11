@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -38,6 +39,12 @@ const TOOL_DIRS: &[&str] = &[
     "/usr/local/bin",
     "/usr/local/sbin",
     "/Applications/Docker.app/Contents/Resources/bin",
+    // Homebrew's database clients are keg-only: installed, but not linked
+    // into bin/ unless the user runs `brew link --force`.
+    "/opt/homebrew/opt/libpq/bin",
+    "/opt/homebrew/opt/mysql-client/bin",
+    "/usr/local/opt/libpq/bin",
+    "/usr/local/opt/mysql-client/bin",
 ];
 
 /// Pure: `current` with the tool dirs (and `~/.orbstack/bin`) appended when
@@ -172,6 +179,26 @@ pub fn run<P: AsRef<Path>, S: AsRef<str>>(
     args: &[S],
     opts: ExecOpts,
 ) -> AppResult<ExecOutput> {
+    run_inner(program, args, opts, None)
+}
+
+/// Like [`run`], but kills the child and returns [`AppError::Cancelled`] as
+/// soon as `cancel` becomes `true`.
+pub fn run_cancellable<P: AsRef<Path>, S: AsRef<str>>(
+    program: P,
+    args: &[S],
+    opts: ExecOpts,
+    cancel: &AtomicBool,
+) -> AppResult<ExecOutput> {
+    run_inner(program, args, opts, Some(cancel))
+}
+
+fn run_inner<P: AsRef<Path>, S: AsRef<str>>(
+    program: P,
+    args: &[S],
+    opts: ExecOpts,
+    cancel: Option<&AtomicBool>,
+) -> AppResult<ExecOutput> {
     let program_path = program.as_ref();
     let program_str = program_path.to_string_lossy();
 
@@ -248,6 +275,13 @@ pub fn run<P: AsRef<Path>, S: AsRef<str>>(
     let stderr_rx = stderr_pipe.map(|p| read_capped(p, opts.max_out));
 
     let status = loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(AppError::Cancelled(format!(
+                "process '{program_str}' cancelled"
+            )));
+        }
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) => {
@@ -339,6 +373,25 @@ mod tests {
         let out = run("/bin/cat", &[] as &[&str], opts).unwrap();
         assert!(out.status.success());
         assert_eq!(out.stdout_str, "streamed input");
+    }
+
+    #[test]
+    fn kills_on_cancel() {
+        let cancel = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(60));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            let err = run_cancellable(
+                "/bin/sleep",
+                &["5"],
+                ExecOpts::default().with_timeout(Duration::from_secs(10)),
+                &cancel,
+            )
+            .unwrap_err();
+            assert!(matches!(err, AppError::Cancelled(_)), "{err:?}");
+        });
     }
 
     #[test]

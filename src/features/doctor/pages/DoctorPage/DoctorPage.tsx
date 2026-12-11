@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Stethoscope } from 'lucide-react';
+import { CircleCheck, Stethoscope, TriangleAlert } from 'lucide-react';
+import { StatusHero } from '@/shared/ui/StatusHero';
+import { SegmentedControl } from '@/shared/ui/SegmentedControl';
+import { summarize } from '@/features/doctor/utils/summary';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { JournalDialog } from '@/features/doctor/components/JournalDialog';
 import { ScanHero } from '@/features/doctor/components/ScanHero';
@@ -28,6 +31,8 @@ const SCOPE_LABELS: Record<DoctorScope, string> = {
   startup: 'Startup',
 };
 
+type TagFilter = 'all' | DoctorFinding['tag'];
+
 const SEVERITY_RANK: Record<DoctorFinding['severity'], number> = { red: 0, yellow: 1, green: 2 };
 
 // Probes that emit an overview + per-item rows (ollama models, VSCode
@@ -44,6 +49,7 @@ const isNestedChild = (f: DoctorFinding) => f.probeId in OVERVIEW_PATTERNS && !i
 
 export const DoctorPage = () => {
   const [tab, setTab] = useState<ScopeTab>('all');
+  const [tag, setTag] = useState<TagFilter>('all');
   const [journalOpen, setJournalOpen] = useState(false);
   const {
     findings,
@@ -77,8 +83,9 @@ export const DoctorPage = () => {
     () =>
       findings
         .filter((f) => effectiveTab === 'all' || f.scope === effectiveTab)
+        .filter((f) => tag === 'all' || f.tag === tag)
         .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
-    [findings, effectiveTab],
+    [findings, effectiveTab, tag],
   );
 
   const runScan = () => void scan([...DOCTOR_SCOPES]);
@@ -117,12 +124,14 @@ export const DoctorPage = () => {
 
   const attention = displayed.filter((f) => f.severity !== 'green').length;
   const subtitle = scanning
-    ? 'Scanning…'
+    ? 'Checking…'
     : deepScanning
-      ? 'Deep scanning — sweeping node_modules and dev caches…'
+      ? 'Deep check: sweeping node_modules and dev caches…'
       : hasScanned
-        ? `${attention} need${attention === 1 ? 's' : ''} attention · ${displayed.length - attention} healthy`
-        : 'Read-only health check';
+        ? `${attention} worth a look · ${displayed.length - attention} fine`
+        : 'Only looks, changes nothing';
+  const summary = summarize(findings);
+  const tagCount = (k: DoctorFinding['tag']) => findings.filter((f) => f.tag === k).length;
 
   const phase = error
     ? 'error'
@@ -152,7 +161,28 @@ export const DoctorPage = () => {
       />
 
       {findings.length > 0 && !deepScanning && !scanning && (
-        <DoctorScopeTabs tabs={availableTabs} activeTab={effectiveTab} onSelectTab={setTab} />
+        <>
+          <StatusHero
+            icon={summary.tone === 'ok' ? CircleCheck : TriangleAlert}
+            tone={summary.tone}
+            title={summary.title}
+            detail={summary.detail}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
+            <SegmentedControl<TagFilter>
+              ariaLabel="Show"
+              value={tag}
+              onChange={setTag}
+              options={[
+                { value: 'all', label: `All ${findings.length}` },
+                { value: 'speed', label: `Speed ${tagCount('speed')}` },
+                { value: 'storage', label: `Storage ${tagCount('storage')}` },
+                { value: 'info', label: `Info ${tagCount('info')}` },
+              ]}
+            />
+          </div>
+          <DoctorScopeTabs tabs={availableTabs} activeTab={effectiveTab} onSelectTab={setTab} />
+        </>
       )}
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4">
@@ -191,6 +221,14 @@ export const DoctorPage = () => {
         </div>
       </div>
 
+      {findings.length > 0 && (
+        <p className="shrink-0 px-4 pb-2 text-xs text-fg-subtle">
+          <b className="font-medium text-fg-muted">Speed</b> fixes make your Mac feel faster.{' '}
+          <b className="font-medium text-fg-muted">Storage</b> fixes free space but don&apos;t make
+          it faster. <b className="font-medium text-fg-muted">Info</b> is good to know; nothing is
+          wrong.
+        </p>
+      )}
       <JournalDialog open={journalOpen} onOpenChange={setJournalOpen} />
     </div>
   );

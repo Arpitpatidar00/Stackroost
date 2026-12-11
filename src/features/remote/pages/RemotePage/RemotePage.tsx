@@ -8,6 +8,7 @@ import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorPanel } from '@/shared/ui/ErrorPanel';
 import { Panel } from '@/shared/ui/Panel';
+import { StatusHero } from '@/shared/ui/StatusHero';
 import { useRemoteState } from '@/features/remote/api/useRemoteState';
 import { useRemoteStatus } from '@/features/remote/api/useRemoteStatus';
 import { useCheckAll } from '@/features/remote/api/useCheckAll';
@@ -69,11 +70,17 @@ export const RemotePage = () => {
     setTrayServers(trayItems);
   }, [hosts, status.data]);
 
-  const subtitle = state.isPending
-    ? 'Your SSH servers'
+  const heroTitle = state.isPending
+    ? 'Loading your servers…'
     : hosts.length === 0
-      ? 'Your SSH servers'
-      : `${hosts.length} server${hosts.length === 1 ? '' : 's'} · ${projects.length} project${projects.length === 1 ? '' : 's'} · ${connectedCount} connected`;
+      ? 'No servers yet'
+      : connectedCount === 0
+        ? `${hosts.length} server${hosts.length === 1 ? '' : 's'}, none connected`
+        : `${connectedCount} of ${hosts.length} server${hosts.length === 1 ? '' : 's'} connected`;
+  const heroDetail =
+    hosts.length === 0
+      ? 'Import hosts from your SSH config or add one by hand. Stackroost uses your own SSH keys.'
+      : `${projects.length} project${projects.length === 1 ? '' : 's'}. Pick a server to see its health, containers and logs. Nothing connects until you open one.`;
 
   const dialogs = (
     <>
@@ -93,47 +100,51 @@ export const RemotePage = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      {/* Top action header */}
-      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-4">
-        <p className="sr-caption tabular-nums">{subtitle}</p>
-
-        {(granted || hosts.length > 0) && (
-          <div className="flex items-center gap-2.5">
-            <Button
-              variant="glass"
-              size="sm"
-              title="Re-check every connected server now"
-              disabled={checkAll.count === 0 || checkAll.running}
-              onClick={() => void checkAll.run()}
-            >
-              <RefreshCw
-                className={cn(
-                  'size-3.5',
-                  checkAll.running && 'animate-spin motion-reduce:animate-none',
-                )}
-              />
-              Check all
-            </Button>
-            <Button
-              variant="glass"
-              size="iconSm"
-              aria-label="Server history"
-              title="History"
-              onClick={() => setHistoryOpen(true)}
-            >
-              <History className="size-4" />
-            </Button>
-            <Button variant="glass" size="sm" onClick={() => setImportOpen(true)}>
-              <FileDown className="size-4" />
-              Import SSH
-            </Button>
-            <Button variant="ember" size="sm" onClick={() => setAddOpen(true)}>
-              <Plus className="size-4" />
-              Add server
-            </Button>
-          </div>
-        )}
-      </div>
+      <StatusHero
+        className="mb-4 shrink-0"
+        icon={Server}
+        tone={state.isPending || hosts.length === 0 ? 'neutral' : connectedCount ? 'ok' : 'info'}
+        title={heroTitle}
+        detail={heroDetail}
+        actions={
+          (granted || hosts.length > 0) && (
+            <>
+              <Button
+                variant="glass"
+                size="sm"
+                title="Re-check every connected server now"
+                disabled={checkAll.count === 0 || checkAll.running}
+                onClick={() => void checkAll.run()}
+              >
+                <RefreshCw
+                  className={cn(
+                    'size-3.5',
+                    checkAll.running && 'animate-spin motion-reduce:animate-none',
+                  )}
+                />
+                Check all
+              </Button>
+              <Button
+                variant="glass"
+                size="iconSm"
+                aria-label="Server history"
+                title="History"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <History className="size-4" />
+              </Button>
+              <Button variant="glass" size="sm" onClick={() => setImportOpen(true)}>
+                <FileDown className="size-4" />
+                Import SSH
+              </Button>
+              <Button variant="ember" size="sm" onClick={() => setAddOpen(true)}>
+                <Plus className="size-4" />
+                Add server
+              </Button>
+            </>
+          )
+        }
+      />
 
       {state.isError ? (
         <div className="p-4">
@@ -153,8 +164,8 @@ export const RemotePage = () => {
         <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-5 md:grid-cols-[340px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
           {/* Left: Master Host list inside glass panel */}
           <Panel
-            title="Hosts"
-            subtitle="Grouped by project, prod last"
+            title="Your servers"
+            subtitle="Grouped by project, production last"
             className="flex min-h-0 flex-col overflow-hidden p-4"
           >
             <HostList

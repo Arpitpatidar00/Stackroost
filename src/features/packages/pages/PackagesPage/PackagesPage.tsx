@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { CircleCheck, Download } from 'lucide-react';
+import { StatusHero } from '@/shared/ui/StatusHero';
 import { usePackages, usePackagesOutdated } from '@/features/packages/api/usePackages';
 import { useUpgradePackage, useUpgradeAll } from '@/features/packages/api/packageMutations';
 import { useServices } from '@/shared/brew';
@@ -54,12 +56,20 @@ export const PackagesPage = () => {
   }, [packages, query, filter]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      {/* Top action header */}
-      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-4">
-        <p className="sr-caption tabular-nums">
-          Homebrew · {packages.length} installed · {outdatedCount} outdated
-        </p>
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
+      <StatusHero
+        icon={outdatedCount ? Download : CircleCheck}
+        tone={isPending ? 'neutral' : outdatedCount ? 'info' : 'ok'}
+        title={
+          isPending
+            ? 'Checking packages…'
+            : outdatedCount
+              ? `${outdatedCount} update${outdatedCount === 1 ? '' : 's'} ready`
+              : 'Everything is up to date'
+        }
+        detail={`${packages.length} installed with Homebrew. Pinned packages are never updated by “Upgrade all”.`}
+      />
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-4">
         <PackagesToolbar
           query={query}
           onQueryChange={setQuery}

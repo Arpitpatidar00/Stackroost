@@ -7,31 +7,31 @@ const AREAS = [
   {
     icon: Cog,
     label: 'System',
-    desc: 'Low Power Mode, memory pressure, Time Machine',
+    desc: 'Low Power Mode, memory, backups',
     badge: 'bg-ember-soft text-ember-text',
   },
   {
     icon: Code,
-    label: 'VSCode',
-    desc: 'Extensions, orphan caches, database bloat',
+    label: 'VS Code',
+    desc: 'Heavy extensions and leftover caches',
     badge: 'bg-success-soft text-success',
   },
   {
     icon: Globe,
     label: 'Browser',
-    desc: 'Memory, extension cost, caches',
+    desc: 'Memory use and costly extensions',
     badge: 'bg-info-soft text-info',
   },
   {
     icon: HardDrive,
     label: 'Disk',
-    desc: 'Free space, dev caches, ollama models',
+    desc: 'Free space, dev caches, AI models',
     badge: 'bg-warning-soft text-warning',
   },
   {
     icon: Power,
     label: 'Startup',
-    desc: 'Third-party launch agents',
+    desc: 'Apps that start on their own',
     badge: 'bg-success-soft text-success',
   },
 ];
@@ -50,19 +50,18 @@ export const ScanHero = ({
         <div className="flex size-16 items-center justify-center rounded-full bg-ember-soft text-ember">
           <Stethoscope className="size-8" />
         </div>
-        <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-          Check your Mac&apos;s health
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-fg">
+          Is my Mac healthy?
         </h2>
         <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-          One read-only scan across key areas. Nothing changes without your confirmation.
+          One check of 5 areas, about 20 seconds. It only looks; nothing changes. You decide what to
+          fix afterwards.
         </p>
       </div>
 
       <div className="flex w-full items-center gap-3" aria-hidden>
         <span className="h-px flex-1 bg-hairline" />
-        <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-          Scan areas
-        </span>
+        <span className="text-xs font-medium text-muted-foreground">What gets checked</span>
         <span className="h-px flex-1 bg-hairline" />
       </div>
 
@@ -81,7 +80,7 @@ export const ScanHero = ({
               <Icon className="size-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-foreground">{label}</span>
+              <span className="block text-sm font-semibold text-fg">{label}</span>
               <span className="line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
                 {desc}
               </span>
@@ -94,15 +93,16 @@ export const ScanHero = ({
         <div className="flex items-center gap-3">
           <Button variant="ember" onClick={onScan}>
             <Stethoscope className="size-4" />
-            Scan
+            Check my Mac
           </Button>
           <Button variant="glass" onClick={onDeepScan}>
             <HardDrive className="size-4" />
-            Deep scan
+            Deep check
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Read-only: checks what is installed and running, changes nothing.
+          A deep check also sweeps node_modules and dev caches. It is slower and still changes
+          nothing.
         </p>
       </div>
     </div>

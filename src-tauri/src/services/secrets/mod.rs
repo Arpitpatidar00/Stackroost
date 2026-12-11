@@ -121,6 +121,103 @@ pub fn redact_secrets_in_text(text: &str) -> String {
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnvFile {
+    /// Real settings (`.env`, `.env.local`, `.env.production`…): never committed.
+    Real,
+    /// A template meant to be committed (`.env.example`, `.env.sample`…).
+    Template,
+}
+
+const TEMPLATE_MARKERS: &[&str] = &[
+    "example", "sample", "template", "tmpl", "tpl", "dist", "defaults", "default", "schema",
+    "skeleton",
+];
+
+/// Whether a tracked path is an env file, by its name at any depth.
+pub fn env_file_kind(rel: &str) -> Option<EnvFile> {
+    let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    let is_env = name == ".env"
+        || name.starts_with(".env.")
+        || name.starts_with(".env-")
+        || name.ends_with(".env")
+        || name == "env.example";
+    if !is_env {
+        return None;
+    }
+    let template = name
+        .split(['.', '-', '_'])
+        .any(|part| TEMPLATE_MARKERS.contains(&part));
+    Some(if template {
+        EnvFile::Template
+    } else {
+        EnvFile::Real
+    })
+}
+
+/// Paths that are, by convention across the ecosystems this scanner sees
+/// (Rust, TS/JS, Python, Go), test files or fixtures rather than shipped
+/// code — a fake credential there is the point, not a leak
+/// (AUDIT-2026-10-24 BUG-13).
+fn looks_like_test_path(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    lower.split('/').any(|seg| {
+        matches!(
+            seg,
+            "test" | "tests" | "__tests__" | "fixtures" | "fixture" | "testdata" | "mocks" | "mock"
+        )
+    }) || lower.contains(".test.")
+        || lower.contains(".spec.")
+        || lower.ends_with("_test.go")
+        || lower.ends_with("_test.py")
+}
+
+/// For a Rust file, the 1-based line its first `#[cfg(test)]` module starts
+/// on — this repo's convention (and most others') keeps the test module at
+/// the bottom of the file, so a match from this line on is test code even
+/// when the file itself isn't under a `tests/` path.
+fn rust_test_region_start(rel: &str, content: &str) -> Option<usize> {
+    if !rel.ends_with(".rs") {
+        return None;
+    }
+    let idx = content.find("#[cfg(test)]")?;
+    Some(content[..idx].matches('\n').count() + 1)
+}
+
+/// Values that only look like keys: docs examples and fill-me-in markers.
+pub fn looks_like_placeholder(value: &str) -> bool {
+    let v = value.to_ascii_lowercase();
+    let body: String = v.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let after_prefix = body
+        .trim_start_matches("sklive")
+        .trim_start_matches("rklive")
+        .trim_start_matches("ghp")
+        .trim_start_matches("githubpat")
+        .trim_start_matches("xoxb")
+        .trim_start_matches("xoxp")
+        .trim_start_matches("akia");
+    let one_char =
+        after_prefix.len() >= 4 && after_prefix.chars().all(|c| after_prefix.starts_with(c));
+    one_char
+        || [
+            "example",
+            "xxxx",
+            "your",
+            "placeholder",
+            "changeme",
+            "replace",
+            "dummy",
+            "sample",
+            "fake",
+            "redacted",
+            "insert",
+            "todo",
+            "0000000",
+        ]
+        .iter()
+        .any(|w| v.contains(w))
+}
+
 pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
     let mut findings = Vec::new();
     let mut scanned_files = 0;
@@ -176,8 +273,9 @@ pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
             scanned_files += 1;
             let full_file = project_dir.join(rel);
 
-            // Check if tracked file is an env file
-            if rel == ".env" || rel.starts_with(".env.") {
+            // A real env file in git is a finding by itself; a template is
+            // meant to be committed, so only a real-looking key inside it is.
+            if env_file_kind(rel) == Some(EnvFile::Real) {
                 findings.push(SecretFinding {
                     id: format!("tracked_env_{}", findings.len()),
                     project_path: proj_str.clone(),
@@ -201,6 +299,10 @@ pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
 
             // Read file content and check regexes
             if let Ok(content) = std::fs::read_to_string(&full_file) {
+                let file_start = findings.len();
+                let path_is_test = looks_like_test_path(rel);
+                let test_region_start = rust_test_region_start(rel, &content);
+
                 for (idx, line) in content.lines().enumerate() {
                     let line_no = idx + 1;
                     let tline = line.trim();
@@ -213,7 +315,11 @@ pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
                         let candidate = &tline[pos..];
                         if candidate.len() >= 20 {
                             let key = &candidate[..20];
-                            if key.chars().all(|c| c.is_ascii_alphanumeric()) {
+                            if key.chars().all(|c| c.is_ascii_alphanumeric())
+                                && !looks_like_placeholder(
+                                    candidate.split_whitespace().next().unwrap_or(key),
+                                )
+                            {
                                 findings.push(SecretFinding {
                                     id: format!("aws_key_{}", findings.len()),
                                     project_path: proj_str.clone(),
@@ -241,7 +347,7 @@ pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
                                 .chars()
                                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                                 .collect();
-                            if candidate.len() >= 24 {
+                            if candidate.len() >= 24 && !looks_like_placeholder(&candidate) {
                                 findings.push(SecretFinding {
                                     id: format!("stripe_key_{}", findings.len()),
                                     project_path: proj_str.clone(),
@@ -269,7 +375,7 @@ pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
                                 .chars()
                                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                                 .collect();
-                            if candidate.len() >= 36 {
+                            if candidate.len() >= 36 && !looks_like_placeholder(&candidate) {
                                 findings.push(SecretFinding {
                                     id: format!("github_pat_{}", findings.len()),
                                     project_path: proj_str.clone(),
@@ -315,7 +421,7 @@ pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
                                 .chars()
                                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
                                 .collect();
-                            if candidate.len() >= 30 {
+                            if candidate.len() >= 30 && !looks_like_placeholder(&candidate) {
                                 findings.push(SecretFinding {
                                     id: format!("slack_token_{}", findings.len()),
                                     project_path: proj_str.clone(),
@@ -330,6 +436,29 @@ pub fn scan_projects(paths: &[PathBuf]) -> AppResult<SecretsScanResult> {
                                             .into(),
                                 });
                             }
+                        }
+                    }
+                }
+
+                // Downgrade matches that are clearly test code or fixtures
+                // instead of hiding them outright — a real credential
+                // sitting in a test file is still worth flagging, just not
+                // at the same severity as one in shipped code
+                // (AUDIT-2026-10-24 BUG-13).
+                if path_is_test || test_region_start.is_some() {
+                    for f in &mut findings[file_start..] {
+                        let in_test_region = path_is_test
+                            || test_region_start
+                                .is_some_and(|start| f.line_number.is_some_and(|n| n >= start));
+                        if in_test_region {
+                            f.severity = "low".into();
+                            if !f.rule_name.ends_with(" (test code)") {
+                                f.rule_name = format!("{} (test code)", f.rule_name);
+                            }
+                            f.remediation = format!(
+                                "{rel} looks like test code or a fixture — likely a fake credential \
+                                 used for testing, not a real secret. Verify before rotating anything."
+                            );
                         }
                     }
                 }
@@ -415,6 +544,198 @@ mod tests {
     use super::*;
 
     #[test]
+    fn env_files_are_told_apart_from_templates() {
+        for real in [
+            ".env",
+            ".env.local",
+            ".env.production",
+            "apps/web/.env",
+            "config/prod.env",
+            ".env.development.local",
+        ] {
+            assert_eq!(env_file_kind(real), Some(EnvFile::Real), "{real}");
+        }
+        for t in [
+            ".env.example",
+            ".env.sample",
+            ".env.template",
+            ".env.dist",
+            ".env-example",
+            "apps/api/.env.example",
+            "example.env",
+            "env.example",
+            ".env.local.example",
+            ".env.defaults",
+        ] {
+            assert_eq!(env_file_kind(t), Some(EnvFile::Template), "{t}");
+        }
+        for not in ["environment.ts", "src/env.ts", ".envrc", "README.md"] {
+            assert_eq!(env_file_kind(not), None, "{not}");
+        }
+    }
+
+    #[test]
+    fn placeholders_are_not_keys() {
+        for p in [
+            "AKIAIOSFODNN7EXAMPLE",
+            concat!("sk_", "live_", "xxxxxxxxxxxxxxxxxxxxxxxx"),
+            concat!("sk_", "live_", "your_stripe_key_here_please"),
+            "ghp_000000000000000000000000000000000000",
+            "xoxb-your-bot-token-goes-here-123456",
+            "AKIAAAAAAAAAAAAAAAAA",
+        ] {
+            assert!(looks_like_placeholder(p), "{p}");
+        }
+        for real in [
+            "AKIA2E0A8F3B4C5D6E7F",
+            concat!("sk_", "live_", "51Hc8q2LkdQ9pXzR7mT4vWbN"),
+            "ghp_1a2B3c4D5e6F7g8H9i0JkLmNoPqRsTuVwXyZ",
+        ] {
+            assert!(!looks_like_placeholder(real), "{real}");
+        }
+    }
+
+    #[test]
+    fn templates_pass_unless_they_hold_a_real_key() {
+        let dir = std::env::temp_dir().join(format!("sr-secrets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("apps/web")).unwrap();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(
+            dir.join(".env.example"),
+            concat!(
+                "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\nSTRIPE_KEY=sk_",
+                "live_",
+                "xxxxxxxxxxxxxxxxxxxxxxxx\nDB_PASSWORD=changeme\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(".env.sample"),
+            "AWS_ACCESS_KEY_ID=AKIA2E0A8F3B4C5D6E7F\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("apps/web/.env"), "API_URL=http://localhost\n").unwrap();
+        git(&["add", "-A"]);
+        let r = scan_projects(std::slice::from_ref(&dir)).unwrap();
+        let got: Vec<(String, String)> = r
+            .findings
+            .iter()
+            .map(|f| (f.file_path.clone(), f.rule_id.clone()))
+            .collect();
+        // The example file passes; the sample with a real-looking key is
+        // caught for the key; a nested real .env is caught as tracked.
+        assert!(!got.iter().any(|(f, _)| f == ".env.example"), "{got:?}");
+        assert!(
+            got.contains(&(".env.sample".into(), "aws_access_key".into())),
+            "{got:?}"
+        );
+        assert!(
+            !got.contains(&(".env.sample".into(), "tracked_env".into())),
+            "{got:?}"
+        );
+        assert!(
+            got.contains(&("apps/web/.env".into(), "tracked_env".into())),
+            "{got:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fake_keys_in_test_files_and_fixtures_are_downgraded_not_hidden() {
+        // AUDIT-2026-10-24 BUG-13: a fake credential used for testing was
+        // reported at the same "critical" severity as a real leak.
+        let dir = std::env::temp_dir().join(format!("sr-secrets-testctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/fixtures")).unwrap();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        // A path-based test file (TS convention).
+        std::fs::write(
+            dir.join("src/fixtures/aws.test.ts"),
+            "export const key = 'AKIA2E0A8F3B4C5D6E7F';\n",
+        )
+        .unwrap();
+        // A Rust file with a real-looking key only inside its #[cfg(test)]
+        // module — the module, not the path, is what makes it test code.
+        std::fs::write(
+            dir.join("real_code.rs"),
+            "fn ship() {}\n\n#[cfg(test)]\nmod tests {\n    const KEY: &str = \"AKIA2E0A8F3B4C5D6E7F\";\n}\n",
+        )
+        .unwrap();
+        git(&["add", "-A"]);
+        let r = scan_projects(std::slice::from_ref(&dir)).unwrap();
+
+        let ts_finding = r
+            .findings
+            .iter()
+            .find(|f| f.file_path == "src/fixtures/aws.test.ts")
+            .expect("the key in the test file is still reported");
+        assert_eq!(ts_finding.severity, "low");
+        assert!(ts_finding.rule_name.contains("test code"));
+
+        let rust_finding = r
+            .findings
+            .iter()
+            .find(|f| f.file_path == "real_code.rs")
+            .expect("the key inside #[cfg(test)] is still reported");
+        assert_eq!(rust_finding.severity, "low");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_real_looking_key_outside_any_test_region_stays_critical() {
+        let dir = std::env::temp_dir().join(format!("sr-secrets-prodctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(
+            dir.join("config.rs"),
+            "const KEY: &str = \"AKIA2E0A8F3B4C5D6E7F\";\n",
+        )
+        .unwrap();
+        git(&["add", "-A"]);
+        let r = scan_projects(std::slice::from_ref(&dir)).unwrap();
+        let finding = r
+            .findings
+            .iter()
+            .find(|f| f.file_path == "config.rs")
+            .expect("real key is reported");
+        assert_eq!(finding.severity, "critical");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn test_mask_secret() {
         let masked = mask_secret("AKIA1234567890ABCDEF");
         assert_eq!(masked, "AKIA****CDEF");
@@ -423,10 +744,14 @@ mod tests {
 
     #[test]
     fn test_redact_secrets_in_text() {
-        let text = "Deploy failed with AWS key AKIA1234567890ABCDEF and stripe sk_live_1234567890abcdef123456";
+        let text = concat!(
+            "Deploy failed with AWS key AKIA1234567890ABCDEF and stripe sk_",
+            "live_",
+            "1234567890abcdef123456"
+        );
         let redacted = redact_secrets_in_text(text);
         assert!(!redacted.contains("AKIA1234567890ABCDEF"));
-        assert!(!redacted.contains("sk_live_1234567890abcdef123456"));
+        assert!(!redacted.contains(concat!("sk_", "live_", "1234567890abcdef123456")));
         assert!(redacted.contains("Deploy failed with AWS key AKIA****CDEF"));
         assert!(redacted.contains("stripe sk_l****3456"));
     }

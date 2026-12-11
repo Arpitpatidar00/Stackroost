@@ -6,17 +6,16 @@ import { ServiceMenu } from '@/features/services/components/ServiceMenu';
 import { StartFailureNotice } from '@/features/services/components/StartFailureNotice';
 import { cn } from '@/shared/lib/cn';
 import { cardStyles } from './ServiceCard.styles';
-import { iconFor } from './ServiceCard.config';
+import { ServiceIcon } from '@/features/services/components/ServiceIcon';
 import type { ServiceCardProps } from './ServiceCard.types';
 
 export const ServiceCard = ({ service }: ServiceCardProps) => {
-  const Icon = iconFor(service.formula);
   // Installed (active/stopped) cards de-emphasise the icon + process line so the
   // name + status read first; not-installed cards stay crisp to draw the eye.
   const dim = service.status !== 'notInstalled';
 
   return (
-    <div className={cardStyles}>
+    <section aria-label={service.displayName} className={cardStyles}>
       {/* Info region grows so the footer pins to the card bottom — every
           card in a row shares one height, and every action row lines up. */}
       <div className="flex-1">
@@ -29,7 +28,7 @@ export const ServiceCard = ({ service }: ServiceCardProps) => {
                 dim && 'opacity-55',
               )}
             >
-              <Icon className="h-4 w-4" />
+              <ServiceIcon formula={service.formula} className="h-4 w-4" />
             </div>
             <div className="min-w-0">
               <h3 className="truncate text-sm font-semibold text-fg">{service.displayName}</h3>
@@ -66,6 +65,6 @@ export const ServiceCard = ({ service }: ServiceCardProps) => {
       <div className="mt-3 border-t border-border pt-2.5">
         <ServiceActions service={service} />
       </div>
-    </div>
+    </section>
   );
 };

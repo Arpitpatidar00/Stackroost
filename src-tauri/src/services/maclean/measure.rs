@@ -2,51 +2,51 @@
 // not waited out), plus small filesystem walks that need no subprocess.
 // Read-only by construction: nothing here writes.
 
+use crate::core::exec::{self, ExecOpts};
+use crate::error::AppError;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// `du -sk` over several paths (missing ones skipped), summed, in bytes.
 /// `ignore` names are passed as `-I` masks (BSD du: skip any entry with that
-/// name). Unreadable subtrees just don't count; du keeps going. `None` only
+/// name). Measured per path with `core::exec::run_cancellable`. `None` only
 /// when cancelled.
 pub fn du(paths: &[&Path], ignore: &[&str], cancel: &AtomicBool) -> Option<u64> {
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     let existing: Vec<&Path> = paths.iter().copied().filter(|p| p.exists()).collect();
     if existing.is_empty() {
         return Some(0);
     }
-    let mut cmd = Command::new("du");
-    cmd.arg("-sk");
-    for i in ignore {
-        cmd.args(["-I", i]);
-    }
-    let mut child = cmd
-        .args(existing)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
-    // Read concurrently so a long listing can't fill the pipe and stall du.
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = std::io::Read::read_to_string(&mut stdout, &mut s);
-        s
-    });
-    loop {
+    let mut total_kb = 0u64;
+    for path in existing {
         if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
             return None;
         }
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(_) => return Some(0),
+        let mut args: Vec<String> = vec!["-sk".into()];
+        for i in ignore {
+            args.push("-I".into());
+            args.push((*i).into());
+        }
+        args.push("--".into());
+        args.push(path.to_string_lossy().into_owned());
+        match exec::run_cancellable(
+            "/usr/bin/du",
+            &args,
+            ExecOpts::default()
+                .with_timeout(Duration::from_secs(120))
+                .with_max_out(16 * 1024 * 1024)
+                .no_check_exit(),
+            cancel,
+        ) {
+            Ok(out) => total_kb += sum_du_kb(&out.stdout_str),
+            Err(AppError::Cancelled(_)) => return None,
+            Err(_) => {}
         }
     }
-    Some(sum_du_kb(&reader.join().unwrap_or_default()) * 1024)
+    Some(total_kb * 1024)
 }
 
 /// First column of each `du -sk` line, summed (KB).

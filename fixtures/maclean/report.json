@@ -97,7 +97,9 @@
       "skip": null,
       "defaultSelected": true,
       "note": null,
-      "detail": []
+      "detail": [],
+      "safetyClass": "rebuildable",
+      "rebuildCost": "Next install will re-download packages from registry (183.9 MB)"
     },
     {
       "id": "docker_installer",
@@ -106,7 +108,9 @@
       "skip": "Docker update may be in progress",
       "defaultSelected": true,
       "note": null,
-      "detail": []
+      "detail": [],
+      "safetyClass": "safe_cache",
+      "rebuildCost": "Zero rebuild cost · safe cache"
     },
     {
       "id": "docker_images",
@@ -117,7 +121,9 @@
       "note": null,
       "detail": [
         "docker:29-dind · 423 MB"
-      ]
+      ],
+      "safetyClass": "container_vm",
+      "rebuildCost": "Next container launch may need to pull images again"
     }
   ],
   "insights": [

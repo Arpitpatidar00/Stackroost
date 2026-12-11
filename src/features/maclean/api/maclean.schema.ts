@@ -3,6 +3,8 @@ import { z } from 'zod';
 /** Field-for-field mirrors of the Rust DTOs in `src-tauri/src/maclean/`. */
 
 export const SCAN_PROGRESS_EVENT = 'maclean://progress';
+export const INDEX_PROGRESS_EVENT = 'maclean://index-progress';
+export const INDEX_READY_EVENT = 'maclean://index-ready';
 export const CLEAN_EVENT = 'maclean://clean';
 
 export const progressSchema = z.object({ label: z.string(), done: z.number(), total: z.number() });
@@ -23,6 +25,11 @@ const cleanItemSchema = z.object({
   defaultSelected: z.boolean(),
   note: z.string().nullable(),
   detail: z.array(z.string()),
+  safetyClass: z
+    .enum(['safe_cache', 'rebuildable', 'container_vm', 'sdk', 'ai_model', 'personal', 'protected'])
+    .optional()
+    .default('safe_cache'),
+  rebuildCost: z.string().nullable().optional(),
 });
 export type CleanItem = z.infer<typeof cleanItemSchema>;
 
@@ -106,11 +113,48 @@ export type MemoryReport = z.infer<typeof memorySchema>;
 
 const causeSchema = z.object({ bytes: z.number().nullable(), text: z.string(), fix: z.string() });
 
+export const deepSubItemSchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  bytes: z.number(),
+  isDeletable: z.boolean(),
+  kind: z.string(),
+});
+export type DeepSubItem = z.infer<typeof deepSubItemSchema>;
+
+export const deepActionSchema = z.enum([
+  'thin_snapshots',
+  'delete_snapshot',
+  'open_full_disk_access',
+  'open_users_settings',
+  'reveal',
+  'clean',
+]);
+export type DeepAction = z.infer<typeof deepActionSchema>;
+
+export const deepCategorySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  subtitle: z.string(),
+  totalBytes: z.number(),
+  percentageOfVolume: z.number(),
+  severity: z.enum(['normal', 'warning', 'actionable']),
+  permissionBlockedCount: z.number().default(0),
+  subItems: z.array(deepSubItemSchema).default([]),
+  availableActions: z.array(deepActionSchema).default([]),
+});
+export type DeepCategory = z.infer<typeof deepCategorySchema>;
+
 export const deepReportSchema = z.object({
+  categories: z.array(deepCategorySchema).optional(),
   entries: z.array(
     z.object({ label: z.string(), why: z.string(), bytes: z.number(), flagged: z.boolean() }),
   ),
   causes: z.array(causeSchema),
+  totalDataUsedBytes: z.number().optional(),
+  purgeableBytes: z.number().optional(),
+  permissionDeniedPaths: z.array(z.string()).optional(),
+  fullDiskAccess: z.boolean().optional(),
 });
 export type DeepReport = z.infer<typeof deepReportSchema>;
 
@@ -182,6 +226,7 @@ export const trendRecordSchema = z.object({
   totalDiskBytes: z.number(),
   swapUsedBytes: z.number(),
   categories: z.record(z.string(), z.number()),
+  topDirectories: z.record(z.string(), z.number()).optional().default({}),
 });
 export type TrendRecord = z.infer<typeof trendRecordSchema>;
 
@@ -192,10 +237,21 @@ export const categoryDeltaSchema = z.object({
 });
 export type CategoryDelta = z.infer<typeof categoryDeltaSchema>;
 
+export const directoryGrowthDeltaSchema = z.object({
+  path: z.string(),
+  deltaBytes: z.number(),
+  currentBytes: z.number(),
+});
+export type DirectoryGrowthDelta = z.infer<typeof directoryGrowthDeltaSchema>;
+
 export const trendsReportSchema = z.object({
   records: z.array(trendRecordSchema),
   weeklyFreeDeltaBytes: z.number(),
+  freeDelta24h: z.number().nullable().optional(),
+  freeDelta7d: z.number().nullable().optional(),
+  freeDelta30d: z.number().nullable().optional(),
   biggestGrowers: z.array(categoryDeltaSchema),
+  topDirectoryGrowers: z.array(directoryGrowthDeltaSchema).optional().default([]),
 });
 export type TrendsReport = z.infer<typeof trendsReportSchema>;
 
@@ -203,6 +259,8 @@ export const duplicateFileSchema = z.object({
   path: z.string(),
   sizeBytes: z.number(),
   modifiedAt: z.number(),
+  isHardlink: z.boolean().optional().default(false),
+  isClone: z.boolean().optional().default(false),
 });
 export type DuplicateFile = z.infer<typeof duplicateFileSchema>;
 
@@ -210,6 +268,7 @@ export const duplicateGroupSchema = z.object({
   hash: z.string(),
   sizeBytes: z.number(),
   files: z.array(duplicateFileSchema),
+  reclaimableBytes: z.number().optional().default(0),
 });
 export type DuplicateGroup = z.infer<typeof duplicateGroupSchema>;
 
@@ -219,3 +278,208 @@ export const duplicateReportSchema = z.object({
   scannedFilesCount: z.number(),
 });
 export type DuplicateReport = z.infer<typeof duplicateReportSchema>;
+
+export const appArtifactKindSchema = z.enum([
+  'bundle',
+  'application_support',
+  'caches',
+  'preferences',
+  'containers',
+  'group_containers',
+  'saved_state',
+  'http_storage',
+  'web_kit',
+  'launch_agent',
+  'logs',
+]);
+export type AppArtifactKind = z.infer<typeof appArtifactKindSchema>;
+
+export const appArtifactSchema = z.object({
+  path: z.string(),
+  kind: appArtifactKindSchema,
+  sizeBytes: z.number(),
+  isSafe: z.boolean(),
+});
+export type AppArtifact = z.infer<typeof appArtifactSchema>;
+
+export const installedAppSchema = z.object({
+  name: z.string(),
+  bundleId: z.string(),
+  appPath: z.string(),
+  version: z.string().nullable().optional(),
+  isSystem: z.boolean(),
+  bundleSizeBytes: z.number(),
+  totalSizeBytes: z.number(),
+  artifacts: z.array(appArtifactSchema),
+});
+export type InstalledApp = z.infer<typeof installedAppSchema>;
+
+export const uninstallerReportSchema = z.object({
+  apps: z.array(installedAppSchema),
+  totalReclaimableBytes: z.number(),
+});
+export type UninstallerReport = z.infer<typeof uninstallerReportSchema>;
+
+export const safetyClassSchema = z.enum([
+  'safe_cache',
+  'rebuildable',
+  'container_vm',
+  'sdk',
+  'ai_model',
+  'personal',
+  'protected',
+]);
+export type SafetyClass = z.infer<typeof safetyClassSchema>;
+
+export const storageCategorySchema = z.enum([
+  'applications',
+  'projects',
+  'library_caches',
+  'library_app_data',
+  'containers_vms',
+  'dev_toolchains',
+  'mobile_sdks',
+  'ai_models',
+  'homebrew',
+  'downloads',
+  'documents_media',
+  'trash',
+  'system_data',
+  'other',
+]);
+export type StorageCategory = z.infer<typeof storageCategorySchema>;
+
+export const nodeKindSchema = z.enum([
+  'dir',
+  'file',
+  'symlink',
+  'package',
+  'locked',
+  'mount_boundary',
+]);
+export type NodeKind = z.infer<typeof nodeKindSchema>;
+
+export const childrenSortSchema = z.enum([
+  'allocated_desc',
+  'apparent_desc',
+  'name_asc',
+  'mtime_desc',
+  'mtime_asc',
+]);
+export type ChildrenSort = z.infer<typeof childrenSortSchema>;
+
+export const indexNodeSummarySchema = z.object({
+  id: z.number(),
+  parentId: z.number().nullable(),
+  name: z.string(),
+  path: z.string(),
+  kind: nodeKindSchema,
+  category: storageCategorySchema,
+  safety: safetyClassSchema,
+  ruleId: z.string().nullable(),
+  allocatedBytes: z.number(),
+  apparentBytes: z.number(),
+  exclusiveBytes: z.number(),
+  sharedBytes: z.number(),
+  datalessBytes: z.number(),
+  itemCount: z.number(),
+  mtime: z.number(),
+  atime: z.number(),
+  compressed: z.boolean(),
+  dataless: z.boolean(),
+  sparse: z.boolean(),
+  protected: z.boolean(),
+  hardlinked: z.boolean(),
+  hasChildren: z.boolean(),
+});
+export type IndexNodeSummary = z.infer<typeof indexNodeSummarySchema>;
+
+export const indexBreadcrumbSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  path: z.string(),
+});
+export type IndexBreadcrumb = z.infer<typeof indexBreadcrumbSchema>;
+
+export const indexChildrenPageSchema = z.object({
+  parent: indexNodeSummarySchema,
+  breadcrumbs: z.array(indexBreadcrumbSchema),
+  children: z.array(indexNodeSummarySchema),
+  totalChildren: z.number(),
+  offset: z.number(),
+  limit: z.number(),
+  hasMore: z.boolean(),
+});
+export type IndexChildrenPage = z.infer<typeof indexChildrenPageSchema>;
+
+export const largeFileEntrySchema = z.object({
+  nodeId: z.number(),
+  name: z.string(),
+  path: z.string(),
+  allocatedBytes: z.number(),
+  apparentBytes: z.number(),
+  mtime: z.number(),
+  atime: z.number(),
+  category: storageCategorySchema,
+  safety: safetyClassSchema,
+  dataless: z.boolean(),
+  compressed: z.boolean(),
+});
+export type LargeFileEntry = z.infer<typeof largeFileEntrySchema>;
+
+export const lockedEntrySchema = z.object({
+  path: z.string(),
+  reason: z.string(),
+});
+export type LockedEntry = z.infer<typeof lockedEntrySchema>;
+
+export const categoryTotalSchema = z.object({
+  category: storageCategorySchema,
+  id: z.string(),
+  label: z.string(),
+  allocatedBytes: z.number(),
+  apparentBytes: z.number(),
+  datalessBytes: z.number(),
+  cleanableBytes: z.number(),
+  itemCount: z.number(),
+});
+export type CategoryTotal = z.infer<typeof categoryTotalSchema>;
+
+export const indexProgressSchema = z.object({
+  generation: z.number(),
+  phase: z.string(),
+  filesScanned: z.number(),
+  dirsScanned: z.number(),
+  allocatedBytes: z.number(),
+  currentPath: z.string(),
+  elapsedMs: z.number(),
+});
+export type IndexProgress = z.infer<typeof indexProgressSchema>;
+
+export const indexSummarySchema = z.object({
+  generation: z.number(),
+  indexedAt: z.number(),
+  durationMs: z.number(),
+  rootId: z.number(),
+  homeId: z.number().nullable(),
+  nodeCount: z.number(),
+  fileCount: z.number(),
+  dirCount: z.number(),
+  totalCapacityBytes: z.number(),
+  usedBytes: z.number(),
+  freeBytes: z.number(),
+  purgeableBytes: z.number(),
+  snapshotCount: z.number(),
+  indexedAllocatedBytes: z.number(),
+  indexedApparentBytes: z.number(),
+  datalessBytes: z.number(),
+  compressedFiles: z.number(),
+  hardlinkSavedBytes: z.number(),
+  systemVolumesBytes: z.number(),
+  unindexedOtherBytes: z.number(),
+  categories: z.array(categoryTotalSchema),
+  lockedPaths: z.array(lockedEntrySchema),
+  hasFullDiskAccess: z.boolean(),
+  partial: z.boolean(),
+});
+export type IndexSummary = z.infer<typeof indexSummarySchema>;

@@ -53,6 +53,14 @@ pub fn declared_destinations() -> Vec<NetDestination> {
             user_configured: false,
         },
         NetDestination {
+            id: "license_api".into(),
+            host_pattern: "api.stackroost.dev".into(),
+            purpose: "Activate and refresh your subscription license (key, hashed Mac id, Mac name, app version)".into(),
+            module: "license".into(),
+            outbound: true,
+            user_configured: false,
+        },
+        NetDestination {
             id: "domains_rdap".into(),
             host_pattern: "rdap.org".into(),
             purpose: "Query domain registration and expiration via ICANN RDAP".into(),
@@ -102,6 +110,7 @@ pub fn declared_destinations() -> Vec<NetDestination> {
         },
     ]
     .into_iter()
+    .chain(staging_destinations())
     .chain([
         user_dest(
             "ssh_hosts",
@@ -121,8 +130,40 @@ pub fn declared_destinations() -> Vec<NetDestination> {
             "TLS certificate and DNS lookups for domains you enter",
             "domains",
         ),
+        // AUDIT-2026-10-24 SEC-03: database connections (e.g. a Neon or RDS
+        // host pasted as a connection string) were never declared, so
+        // Settings → Privacy did not list them even though every query
+        // reaches that host.
+        user_dest(
+            "db_hosts",
+            "Database connections you add",
+            "Queries to the database hosts you connect to (local or remote)",
+            "databases",
+        ),
+        user_dest(
+            "kafka_brokers",
+            "Kafka clusters you add",
+            "Read-only Kafka protocol requests to the brokers of clusters you add",
+            "kafka",
+        ),
     ])
     .collect()
+}
+
+/// QA builds (debug, built by CI from the `staging` branch) talk to the
+/// staging backend. Release builds never declare — and so never reach — it.
+fn staging_destinations() -> Vec<NetDestination> {
+    if !cfg!(debug_assertions) {
+        return Vec::new();
+    }
+    vec![NetDestination {
+        id: "license_api_staging".into(),
+        host_pattern: "stackroost-api-staging.arpitpatidarappi01.workers.dev".into(),
+        purpose: "Staging licence and update-policy server (development builds only)".into(),
+        module: "license".into(),
+        outbound: true,
+        user_configured: false,
+    }]
 }
 
 fn user_dest(id: &str, host: &str, purpose: &str, module: &str) -> NetDestination {
@@ -157,6 +198,8 @@ pub fn is_destination_allowed(target: &str) -> bool {
         || lower == "127.0.0.1"
         || lower.starts_with("127.0.0.1:")
         || lower.starts_with("localhost:")
+        || lower == "::1"
+        || lower.starts_with("[::1]")
 }
 
 /// Enforce that target is on the network allow-list before making an outbound call.
@@ -186,16 +229,31 @@ mod tests {
     fn test_is_destination_allowed() {
         assert!(is_destination_allowed("api.github.com"));
         assert!(is_destination_allowed("rdap.org"));
+        assert!(is_destination_allowed("api.stackroost.dev"));
         assert!(is_destination_allowed("1.1.1.1"));
         assert!(is_destination_allowed("ce.us-east-1.amazonaws.com"));
         assert!(is_destination_allowed("127.0.0.1:11434"));
         assert!(is_destination_allowed("localhost:8080"));
+        assert!(is_destination_allowed("::1"));
 
         // Unauthorized destinations rejected
         assert!(!is_destination_allowed("evil-telemetry.com"));
         assert!(!is_destination_allowed("tracking.example.org"));
         // User-configured entries are descriptive only, never wildcards.
         assert!(!is_destination_allowed("servers you add"));
+    }
+
+    #[test]
+    fn staging_api_only_in_debug_builds() {
+        assert_eq!(
+            is_destination_allowed("stackroost-api-staging.arpitpatidarappi01.workers.dev"),
+            cfg!(debug_assertions)
+        );
+        // Never a wildcard: other subdomains stay blocked.
+        assert!(!is_destination_allowed("evil.stackroost.dev"));
+        assert!(!is_destination_allowed(
+            "evil.arpitpatidarappi01.workers.dev"
+        ));
     }
 
     #[test]

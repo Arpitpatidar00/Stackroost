@@ -1,5 +1,6 @@
 import { createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
 import { load, type Store } from '@tauri-apps/plugin-store';
+import { isTauri } from '@/shared/tauri/invoke';
 import type { RootState } from './rootReducer';
 import {
   seedManaged,
@@ -13,12 +14,24 @@ const FILE = 'services.json';
 const KEY = 'serviceIntent';
 
 let cached: Promise<Store> | null = null;
-const getStore = () => (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+const getStore = async () => {
+  if (import.meta.env.DEV && !isTauri()) {
+    return (await import('@/shared/tauri/browserShims/store')).loadStoreShim(FILE);
+  }
+  return (cached ??= load(FILE, { autoSave: false, defaults: {} }));
+};
 
 export async function loadPersistedServiceIntent(): Promise<Partial<PersistedServiceIntent> | null> {
   try {
     const store = await getStore();
-    return (await store.get<Partial<PersistedServiceIntent>>(KEY)) ?? null;
+    const val = await store.get<Partial<PersistedServiceIntent>>(KEY);
+    if (val) return val;
+  } catch {
+    // Non-Tauri fallback
+  }
+  try {
+    const raw = localStorage.getItem('stackroost_serviceIntent');
+    return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
@@ -29,8 +42,19 @@ serviceIntentListener.startListening({
   matcher: isAnyOf(seedManaged, addManaged, removeManaged, setIntent),
   effect: async (_action, api) => {
     const { managed, intent, seeded } = (api.getState() as RootState).serviceIntent;
-    const store = await getStore();
-    await store.set(KEY, { managed, intent, seeded });
-    await store.save();
+    try {
+      const store = await getStore();
+      await store.set(KEY, { managed, intent, seeded });
+      await store.save();
+    } catch {
+      try {
+        localStorage.setItem(
+          'stackroost_serviceIntent',
+          JSON.stringify({ managed, intent, seeded }),
+        );
+      } catch {
+        /* best-effort */
+      }
+    }
   },
 });

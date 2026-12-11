@@ -73,10 +73,16 @@ pub fn run() {
             app.manage(databases::DatabaseState::load(
                 app.path().app_data_dir()?.join("local-databases.json"),
             ));
+            app.manage(crate::services::kafka::KafkaState::load(
+                app.path().app_data_dir()?,
+            ));
             app.manage(projects::ProjectsState::load(
                 app.path().app_data_dir()?.join("projects.json"),
             ));
             app.manage(crate::services::chaos::ChaosManager::default());
+            app.manage(crate::services::license::LicenseState::load(
+                app.path().app_data_dir()?,
+            ));
             tray::build_tray(app.handle())?;
             // Consent lives with the other stores (A-06); set before anything reads it.
             if let Ok(dir) = app.path().app_data_dir() {
@@ -119,6 +125,11 @@ pub fn run() {
             commands::system::system_disk_free,
             commands::system::system_detect_tools,
             commands::system::system_set_global_hotkey,
+            commands::license::license_status,
+            commands::license::license_activate,
+            commands::license::license_refresh,
+            commands::license::license_deactivate,
+            commands::license::license_open_website,
             commands::diag::app_about,
             commands::diag::diag_log_error,
             commands::diag::diag_list_errors,
@@ -182,6 +193,7 @@ pub fn run() {
             commands::blueprint::blueprint_apply_extensions,
             commands::updater::app_check_update,
             commands::updater::app_install_update,
+            commands::updater::app_version_policy,
             commands::domains::domains_lookup_dns,
             commands::domains::domains_check_ssl,
             commands::domains::domains_check_rdap,
@@ -227,9 +239,18 @@ pub fn run() {
             commands::maclean::maclean_journal,
             commands::maclean::maclean_memory,
             commands::maclean::maclean_deep_scan,
+            commands::maclean::maclean_open_full_disk_access,
+            commands::maclean::maclean_open_users_and_groups,
+            commands::maclean::maclean_thin_snapshots,
+            commands::maclean::maclean_delete_snapshot,
+            commands::maclean::maclean_delete_path,
             commands::maclean::maclean_drill,
             commands::maclean::maclean_reveal,
             commands::maclean::maclean_ghost_scan,
+            commands::maclean::maclean_projects_scan,
+            commands::maclean::maclean_clean_projects,
+            commands::maclean::maclean_appdata_scan,
+            commands::maclean::maclean_clean_appdata,
             commands::maclean::maclean_ghost_clean,
             commands::maclean::maclean_energy_sample,
             commands::maclean::maclean_pause_service,
@@ -238,6 +259,20 @@ pub fn run() {
             commands::maclean::maclean_trends,
             commands::maclean::maclean_duplicates_scan,
             commands::maclean::maclean_duplicates_delete,
+            commands::maclean::maclean_index_scan,
+            commands::maclean::maclean_index_cancel,
+            commands::maclean::maclean_index_children,
+            commands::maclean::maclean_index_summary,
+            commands::maclean::maclean_index_resolve_path,
+            commands::maclean::maclean_index_large_files,
+            commands::maclean::maclean_index_trash_node,
+            commands::maclean::maclean_quick_look,
+            commands::maclean::maclean_uninstaller_scan,
+            commands::maclean::maclean_uninstall_app,
+            commands::maclean::maclean_empty_trash,
+            commands::maclean::maclean_open_software_update,
+            commands::maclean::maclean_open_app,
+            commands::maclean::maclean_quit_app,
             commands::remote::remote_state,
             commands::remote::remote_set_consent,
             commands::remote::remote_scan_config,
@@ -260,6 +295,7 @@ pub fn run() {
             commands::remote::remote_compose_action,
             commands::remote::remote_inspect_services,
             commands::remote::remote_disk_report,
+            commands::remote::remote_container_logs,
             commands::remote::remote_prune_builder,
             commands::remote::remote_prune_images,
             commands::remote::remote_list_files,
@@ -286,14 +322,45 @@ pub fn run() {
             commands::databases::db_discover_connections,
             commands::databases::db_list_connections,
             commands::databases::db_add_connection,
-            commands::databases::db_set_password,
+            commands::databases::db_update_connection,
+            commands::databases::db_move_connection,
             commands::databases::db_remove_connection,
-            commands::databases::db_introspect_schema,
+            commands::databases::db_list_groups,
+            commands::databases::db_create_group,
+            commands::databases::db_update_group,
+            commands::databases::db_delete_group,
+            commands::databases::db_list_custom_mappings,
+            commands::databases::db_save_custom_mapping,
+            commands::databases::db_delete_custom_mapping,
+            commands::databases::db_list_rejected_candidates,
+            commands::databases::db_reject_candidate,
+            commands::databases::db_unreject_candidate,
+            commands::databases::db_ping,
+            commands::databases::db_schema,
+            commands::databases::db_browse,
+            commands::databases::db_save_export,
             commands::databases::db_run_query,
             commands::databases::db_list_snapshots,
             commands::databases::db_create_snapshot,
             commands::databases::db_restore_snapshot,
+            commands::kafka::kafka_list_clusters,
+            commands::kafka::kafka_add_cluster,
+            commands::kafka::kafka_update_cluster,
+            commands::kafka::kafka_remove_cluster,
+            commands::kafka::kafka_test_connection,
+            commands::kafka::kafka_ping,
+            commands::kafka::kafka_overview,
+            commands::kafka::kafka_topics,
+            commands::kafka::kafka_topic_detail,
+            commands::kafka::kafka_groups,
+            commands::kafka::kafka_group_detail,
+            commands::kafka::kafka_consume,
+            commands::kafka::kafka_broker_configs,
             commands::projects::projects_discover,
+            commands::projects::projects_profile,
+            commands::projects::projects_create_env,
+            commands::projects::projects_stop_process,
+            commands::projects::projects_open_in,
             commands::projects::projects_git_fetch,
             commands::projects::projects_delete_merged_branches,
             commands::projects::projects_get_github_status,
@@ -320,6 +387,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Stackroost")
         .run(|app, event| {
+            // macOS Dock click while the window is hidden to the tray: bring it
+            // back, as every Mac app does. Without this only the tray reopens it.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                crate::services::tray::show_main(app);
+                return;
+            }
             // On real quit: kill PTYs, close ssh masters, stop explicitly-unlinked
             // running services.
             if let tauri::RunEvent::ExitRequested { .. } = event {
@@ -344,6 +422,15 @@ where
         let cmd = invoke.message.command();
         if let Some(module) = core::capabilities::command_module(cmd) {
             let app = invoke.message.webview().app_handle().clone();
+            let license = app.state::<services::license::LicenseState>();
+            let feature = core::capabilities::command_feature(cmd);
+            if !license.allows_module(module) || feature.is_some_and(|f| !license.allows_feature(f))
+            {
+                invoke.resolver.reject(AppError::Forbidden(
+                    "This isn't included in your plan. Upgrade in Settings → License.".into(),
+                ));
+                return true;
+            }
             if !settings::module_enabled(settings::read(&app).as_ref(), module) {
                 invoke.resolver.reject(AppError::Forbidden(format!(
                     "The {module} module is turned off. Enable it in Settings to use it."

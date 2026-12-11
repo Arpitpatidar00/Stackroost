@@ -9,7 +9,7 @@ pre-commit:
       glob: 'src/**/*.{ts,tsx}'
       run: npx oxlint {staged_files}
     prettier:
-      glob: '*.{ts,tsx,css,json,md,yml}'
+      glob: '*.{ts,tsx,js,mjs,cjs,css,json,md,yml}'
       run: npx prettier --check {staged_files}
     rustfmt:
       glob: 'src-tauri/**/*.rs'
@@ -26,3 +26,5 @@ pre-push:
       run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
     cargo-test:
       run: cargo test --manifest-path src-tauri/Cargo.toml
+    e2e-smoke:
+      run: npm run test:e2e:smoke

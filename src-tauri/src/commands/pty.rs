@@ -16,7 +16,15 @@ pub async fn pty_open(
     ctx: State<'_, AppContext>,
     remote: State<'_, RemoteState>,
     mgr: State<'_, PtyManager>,
+    license: State<'_, crate::services::license::LicenseState>,
 ) -> AppResult<()> {
+    if matches!(target, crate::services::pty::PtyTarget::RemoteShell { .. })
+        && !license.allows_feature("remote.terminal")
+    {
+        return Err(crate::core::error::AppError::Forbidden(
+            "Server terminals aren't included in your plan. Upgrade in Settings → License.".into(),
+        ));
+    }
     crate::services::pty::pty_open(id, target, cols, rows, on_event, ctx, remote, mgr).await
 }
 

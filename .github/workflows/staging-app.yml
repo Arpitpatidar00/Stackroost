@@ -1,0 +1,53 @@
+# QA build on every push to `staging`: a debug .app/.dmg that talks to the staging backend
+# (stackroost-api-staging.arpitpatidarappi01.workers.dev) and website (stackroost-web-staging.arpitpatidarappi01.workers.dev). Not signed, never
+# published to the updater feed — download it from the run's artifacts.
+#
+# Repo variable STAGING_LICENSE_PUBLIC_KEY = the staging backend's licence public key as raw
+# base64url (32 bytes), so staging-issued licences verify. Release builds ignore it.
+name: Staging app build
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-app
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      STACKROOST_API_URL: https://stackroost-api-staging.arpitpatidarappi01.workers.dev
+      STACKROOST_WEBSITE_URL: https://stackroost-web-staging.arpitpatidarappi01.workers.dev
+      STACKROOST_LICENSE_PUBLIC_KEY: ${{ vars.STAGING_LICENSE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Require the staging licence key
+        run: |
+          if [ -z "$STACKROOST_LICENSE_PUBLIC_KEY" ]; then
+            echo "::error::Set the repo variable STAGING_LICENSE_PUBLIC_KEY (docs/release/DEPLOYMENT.md)."
+            exit 1
+          fi
+      - name: Build (debug, staging endpoints)
+        run: npx tauri build --debug --bundles app,dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stackroost-staging-${{ github.sha }}
+          path: |
+            src-tauri/target/debug/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
