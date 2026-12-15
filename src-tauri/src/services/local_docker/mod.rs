@@ -236,11 +236,13 @@ mod tests {
     }
 
     #[test]
-    fn list_containers_never_errors_on_spawn_when_docker_exists() {
+    fn list_containers_errors_only_when_docker_is_missing() {
         // Whether the daemon answers or not, a reachable `docker` binary
-        // must not turn into an Err here — only a missing binary should.
+        // must not turn into an Err here — only a missing binary should
+        // (CI's macOS runners have none).
+        let installed = exec::run("docker", &["--version"], probe_opts()).is_ok();
         let result = list_containers();
-        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(result.is_ok(), installed, "{result:?}");
     }
 
     #[test]
