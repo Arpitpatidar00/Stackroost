@@ -7,9 +7,15 @@
 
 use tauri::Manager;
 
-/// The `"settings"` object, or `None` when the file doesn't exist yet / isn't
-/// readable / isn't JSON.
+/// The `"settings"` object, narrowed to what the license allows, so the gate,
+/// tray and background jobs all stop at the plan. `None` when the file doesn't
+/// exist yet / isn't readable / isn't JSON and no license applies.
 pub fn read(app: &tauri::AppHandle) -> Option<serde_json::Value> {
+    app.state::<crate::services::license::LicenseState>()
+        .restrict(read_file(app))
+}
+
+fn read_file(app: &tauri::AppHandle) -> Option<serde_json::Value> {
     let raw = app
         .path()
         .app_data_dir()

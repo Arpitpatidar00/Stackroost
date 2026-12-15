@@ -2,9 +2,9 @@
 // PATH, so each binary is looked up in its known install locations, and every
 // call has a deadline (a wedged Docker daemon must not hang a scan).
 
+use crate::core::exec::{self, ExecOpts};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub fn find_bin(name: &str, home: &Path, brew_prefix: Option<&str>) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -23,48 +23,34 @@ pub fn find_bin(name: &str, home: &Path, brew_prefix: Option<&str>) -> Option<Pa
 }
 
 /// stdout of a successful run within `timeout`; `None` on failure or timeout
-/// (the child is killed).
+/// (the child is killed by `core::exec`).
 pub fn output(bin: &Path, args: &[&str], timeout: Duration) -> Option<String> {
-    let mut child = Command::new(bin)
-        .args(args)
-        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-        .env("HOMEBREW_NO_ENV_HINTS", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut out = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = std::io::Read::read_to_string(&mut out, &mut s);
-        s
-    });
-    let until = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    };
-    let text = reader.join().unwrap_or_default();
-    status.success().then_some(text)
+    let out = exec::run(
+        bin,
+        args,
+        ExecOpts::default()
+            .with_timeout(timeout)
+            .with_max_out(16 * 1024 * 1024)
+            .with_env("HOMEBREW_NO_AUTO_UPDATE", "1")
+            .with_env("HOMEBREW_NO_ENV_HINTS", "1")
+            .no_check_exit(),
+    )
+    .ok()?;
+    out.status.success().then_some(out.stdout_str)
 }
 
 /// Is a macOS app running? Matches its main executable path, like the
 /// script's `pgrep -f "<Name>.app/Contents/MacOS"`.
 pub fn app_running(app: &str) -> bool {
-    Command::new("/usr/bin/pgrep")
-        .args(["-f", &format!("{app}.app/Contents/MacOS")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    let pattern = format!("{app}.app/Contents/MacOS");
+    exec::run(
+        "/usr/bin/pgrep",
+        &["-f", &pattern],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .no_check_exit(),
+    )
+    .is_ok_and(|o| o.status.success())
 }
 
 #[cfg(test)]

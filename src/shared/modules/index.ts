@@ -21,11 +21,13 @@ export {
   type VisibleHub,
   isModuleAvailable,
   isTabVisible,
+  licensedModules,
   sanitizeModules,
   visibleNav,
   visibleTabs,
 } from './selectors';
 export {
+  useChosenModules,
   useEnabledModules,
   useModuleAvailable,
   useModuleEnabled,

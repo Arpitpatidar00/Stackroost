@@ -11,9 +11,10 @@ import {
   useApplyWorkspaces,
   useApplyExtensions,
 } from '@/features/blueprint/api/useBlueprint';
-import type {
-  BlueprintDiffReport,
-  NexusBlueprint,
+import {
+  macBlueprintSchema,
+  type BlueprintDiffReport,
+  type MacBlueprint,
 } from '@/features/blueprint/api/blueprint.schema';
 
 export const BlueprintCard = () => {
@@ -26,7 +27,7 @@ export const BlueprintCard = () => {
 
   const [importJson, setImportJson] = useState('');
   const [diffReport, setDiffReport] = useState<BlueprintDiffReport | null>(null);
-  const [parsedBlueprint, setParsedBlueprint] = useState<NexusBlueprint | null>(null);
+  const [parsedBlueprint, setParsedBlueprint] = useState<MacBlueprint | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [jsonError, setJsonError] = useState<string | null>(null);
 
@@ -48,17 +49,31 @@ export const BlueprintCard = () => {
   const handleAnalyze = () => {
     if (!importJson.trim()) return;
     setJsonError(null);
+    // A malformed or unrelated JSON file was cast straight to `MacBlueprint`
+    // with no check, so a bad import could break the diff view with no
+    // explanation (AUDIT-2026-10-24 BUG-11). Validate it with the same zod
+    // schema the Rust DTO is built from before trusting any of its fields.
+    let rawJson;
     try {
-      const parsed = JSON.parse(importJson) as NexusBlueprint;
-      setParsedBlueprint(parsed);
-      analyzeMutation.mutate(importJson, {
-        onSuccess: (report) => {
-          setDiffReport(report);
-        },
-      });
+      rawJson = JSON.parse(importJson);
     } catch {
       setJsonError('Invalid JSON format in blueprint');
+      return;
     }
+    const result = macBlueprintSchema.safeParse(rawJson);
+    if (!result.success) {
+      setJsonError(
+        `Not a Stackroost blueprint: ${result.error.issues[0]?.message ?? 'unexpected shape'} ` +
+          `(${result.error.issues[0]?.path.join('.') || 'root'})`,
+      );
+      return;
+    }
+    setParsedBlueprint(result.data);
+    analyzeMutation.mutate(importJson, {
+      onSuccess: (report) => {
+        setDiffReport(report);
+      },
+    });
   };
 
   const handleApplyHomebrew = () => {

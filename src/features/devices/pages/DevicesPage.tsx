@@ -68,6 +68,8 @@ const DevicesView = () => {
           <Button
             variant="ghost"
             size="sm"
+            aria-label="Refresh devices"
+            title="Refresh"
             onClick={() => (activeTab === 'ios' ? refetchIos() : refetchAndroid())}
           >
             <RefreshCw className="h-3.5 w-3.5" />

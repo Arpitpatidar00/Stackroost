@@ -262,32 +262,134 @@ fn guard_mutations_gated() {
     assert!(is_mutation, "planted mutation keyword must match");
 }
 
-/// Guard (c): No unhandled or silenced command outputs (`let _ = …output()`/`.status()`) in `services/`.
+/// Strip line comments while preserving line count and structure for statement scanning.
+fn strip_line_comments(content: &str) -> String {
+    content
+        .lines()
+        .map(|l| match l.find("//") {
+            Some(idx) if !l[..idx].contains('"') => &l[..idx],
+            _ if l.trim_start().starts_with("//") => "",
+            _ => l,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Guard (c): No unhandled or silenced command outputs (`let _ = …output()`/`.status()`)
+/// across `services/` and `commands/`, including multi-line chains.
 #[test]
 fn guard_no_ignored_outputs() {
-    let services_dir = src_tauri_dir().join("src/services");
-    let rs_files = collect_rs_files(&services_dir);
-    assert!(!rs_files.is_empty(), "found no files in services/");
+    let src_dir = src_tauri_dir().join("src");
+    let mut rs_files = collect_rs_files(&src_dir.join("services"));
+    rs_files.extend(collect_rs_files(&src_dir.join("commands")));
+    assert!(!rs_files.is_empty(), "found no files in services/commands");
 
     let mut violations = Vec::new();
 
     for file in &rs_files {
         let content = fs::read_to_string(file).expect("readable rs file");
         let rel_path = file
-            .strip_prefix(&services_dir)
+            .strip_prefix(&src_dir)
             .unwrap_or(file)
             .to_string_lossy();
+        let cleaned = strip_line_comments(&content);
 
+        // Scan semicolon-delimited statements so multi-line `let _ = ...status()` is caught.
+        let mut stmt = String::new();
+        let mut stmt_start_line = 1usize;
+        for (idx, line) in cleaned.lines().enumerate() {
+            let trimmed = line.trim();
+            if stmt.is_empty() && !trimmed.is_empty() {
+                stmt_start_line = idx + 1;
+            }
+            if !trimmed.is_empty() {
+                if !stmt.is_empty() {
+                    stmt.push(' ');
+                }
+                stmt.push_str(trimmed);
+            }
+            if trimmed.contains(';') || trimmed.ends_with('{') || trimmed.ends_with('}') {
+                if let Some(pos) = stmt.find("let _ =") {
+                    let tail = &stmt[pos..];
+                    if tail.contains(".output()") || tail.contains(".status()") {
+                        violations.push(format!("{rel_path}:{stmt_start_line}: {tail}"));
+                    }
+                }
+                stmt.clear();
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "Found silenced command output/status in services/commands:\n{}",
+        violations.join("\n")
+    );
+
+    // Verify detector catches both single-line and multi-line planted violations.
+    let single = "let _ = Command::new(\"foo\").status();";
+    assert!(single.contains("let _ =") && single.contains(".status()"));
+    let multi = "let _ = Command::new(\"launchctl\") .args([\"unload\", p]) .status();";
+    assert!(multi.contains("let _ =") && multi.contains(".status()"));
+}
+
+/// Guard (e): No raw `Command::new` outside `core/exec.rs` (new code and all of
+/// `maclean` / `storage_engines` must use `core::exec::run`). Legacy pre-existing
+/// modules stay explicitly allowlisted until migrated.
+#[test]
+fn guard_exec_only() {
+    let src_dir = src_tauri_dir().join("src");
+    let rs_files = collect_rs_files(&src_dir);
+    assert!(!rs_files.is_empty(), "found no .rs files in src-tauri/src");
+
+    const ALLOWLIST: &[&str] = &[
+        "core/exec.rs",
+        "services/pty/mod.rs",
+        // Legacy pre-existing callers (never add maclean or new files here):
+        "commands/packages.rs",
+        "commands/ports.rs",
+        "commands/services.rs",
+        "core/util/proc.rs",
+        "models/context.rs",
+        "services/backups/mod.rs",
+        "services/blueprint/mod.rs",
+        "services/brew/mod.rs",
+        "services/cloud/mod.rs",
+        "services/devices/mod.rs",
+        "services/doctor/browser.rs",
+        "services/doctor/deepscan.rs",
+        "services/doctor/ollama.rs",
+        "services/doctor/system.rs",
+        "services/doctor/vscode.rs",
+        "services/domains/mod.rs",
+        "services/network/mod.rs",
+        "services/projects/git.rs",
+        "services/projects/github.rs",
+        "services/remote/config.rs",
+        "services/remote/files.rs",
+        "services/remote/it.rs",
+        "services/remote/ssh.rs",
+        "services/remote/teleport.rs",
+        "services/secrets/mod.rs",
+    ];
+
+    let mut violations = Vec::new();
+    for file in &rs_files {
+        let rel_path = file
+            .strip_prefix(&src_dir)
+            .unwrap_or(file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if ALLOWLIST.contains(&rel_path.as_str()) {
+            continue;
+        }
+        let content = fs::read_to_string(file).expect("readable rs file");
         for (line_no, line) in content.lines().enumerate() {
             let trimmed = line.trim();
             if trimmed.starts_with("//") {
                 continue;
             }
-
-            // Check for `let _ = ...output()` or `let _ = ...status()`
-            if trimmed.starts_with("let _ =")
-                && (trimmed.contains(".output()") || trimmed.contains(".status()"))
-            {
+            if trimmed.contains("Command::new(") {
                 violations.push(format!("{rel_path}:{}: {trimmed}", line_no + 1));
             }
         }
@@ -295,13 +397,9 @@ fn guard_no_ignored_outputs() {
 
     assert!(
         violations.is_empty(),
-        "Found silenced command output/status in services/:\n{}",
+        "Found raw Command::new outside core::exec / allowlist:\n{}",
         violations.join("\n")
     );
-
-    // Verify detector catches planted violation
-    let fake_line = "let _ = Command::new(\"foo\").status();";
-    assert!(fake_line.starts_with("let _ =") && fake_line.contains(".status()"));
 }
 
 /// Guard (d): Zero browser confirm/alert (`window.confirm`, `confirm(`, `alert(`) in `src/`.

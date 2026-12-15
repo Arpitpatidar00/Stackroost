@@ -1,12 +1,10 @@
+import { useRef } from 'react';
 import { useAppDispatch, useAppSelector } from '@/shared/state/hooks';
-import {
-  setTheme,
-  setLayout,
-  setEnabledModules,
-  setGlobalHotkey,
-} from '@/shared/state/settingsSlice';
+import { useThemeTransition } from '@/shared/layout/ThemeToggle';
+import type { Origin } from '@/shared/lib/themeTransition';
+import { setLayout, setEnabledModules, setGlobalHotkey } from '@/shared/state/settingsSlice';
 import { Button } from '@/shared/ui/Button';
-import { useEnabledModules } from '@/shared/modules';
+import { useChosenModules, useEnabledModules } from '@/shared/modules';
 import { SegmentedControl } from '@/shared/ui/SegmentedControl';
 import { Panel } from '@/shared/ui/Panel';
 import { FeaturePicker } from '@/features/settings/components/FeaturePicker';
@@ -17,6 +15,7 @@ import { ServersSettingsCard } from '@/features/settings/components/ServersSetti
 import { MacCleanSettingsCard } from '@/features/settings/components/MacCleanSettingsCard';
 import { BlueprintCard } from '@/features/settings/components/BlueprintCard';
 import { AppUpdateCard } from '@/features/settings/components/AppUpdateCard';
+import { LicenseCard } from '@/features/license/components/LicenseCard';
 import { PrivacyCard } from '@/features/settings/components/PrivacyCard';
 import { DiagnosticsCard } from '@/features/settings/components/DiagnosticsCard';
 
@@ -24,18 +23,27 @@ import { THEME_OPTIONS, LAYOUT_OPTIONS } from './SettingsPage.config';
 
 export const SettingsPage = () => {
   const dispatch = useAppDispatch();
+  const { changeTheme } = useThemeTransition();
+  // The new theme floods out from where the option was clicked.
+  const themePointer = useRef<Origin | undefined>(undefined);
   const theme = useAppSelector((s) => s.settings.theme);
   const layout = useAppSelector((s) => s.settings.layout);
   const globalHotkey = useAppSelector((s) => s.settings.globalHotkey);
   const enabledModules = useEnabledModules();
+  // The picker edits the saved choice, so a locked module isn't lost by a toggle.
+  const chosenModules = useChosenModules();
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto pr-1">
       <div className="mb-4 shrink-0">
-        <p className="sr-caption">Features, appearance, Homebrew &amp; managed services</p>
+        <p className="text-sm text-fg-muted">
+          Choose what Stackroost does, how it looks, and what it is allowed to read.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-5 pb-8 xl:grid-cols-2">
+        <LicenseCard className="xl:col-span-2" />
+
         {/* Features selection */}
         <Panel
           title="Features"
@@ -44,57 +52,75 @@ export const SettingsPage = () => {
         >
           <div className="mt-2">
             <FeaturePicker
-              value={enabledModules}
+              value={chosenModules}
               onChange={(next) => dispatch(setEnabledModules(next))}
             />
           </div>
         </Panel>
 
+        <PrivacyCard />
+
         {/* Appearance configuration */}
         <Panel title="Appearance" subtitle="Visual presentation and defaults">
           <div className="divide-y divide-hairline">
-            <div className="flex items-center justify-between gap-4 py-3.5">
-              <div>
-                <p className="text-sm font-medium text-foreground">Theme</p>
+            <div className="flex flex-col justify-between gap-4 py-3.5 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1 pr-2">
+                <p className="text-sm font-medium text-fg">Theme</p>
                 <p className="text-xs text-muted-foreground">
                   Match system, or force Frost/Smoked.
                 </p>
               </div>
-              <SegmentedControl
-                ariaLabel="Theme"
-                value={theme}
-                options={THEME_OPTIONS}
-                onChange={(v) => dispatch(setTheme(v))}
-              />
+              <div
+                className="flex shrink-0 items-center justify-start sm:justify-end"
+                onPointerDownCapture={(e) => {
+                  themePointer.current = { x: e.clientX, y: e.clientY };
+                }}
+              >
+                <SegmentedControl
+                  ariaLabel="Theme"
+                  value={theme}
+                  options={THEME_OPTIONS}
+                  onChange={(v) => {
+                    changeTheme(v, themePointer.current);
+                    themePointer.current = undefined;
+                  }}
+                  equalWidth
+                  className="w-full sm:w-[280px]"
+                />
+              </div>
             </div>
-            <div className="flex items-center justify-between gap-4 py-3.5">
-              <div>
-                <p className="text-sm font-medium text-foreground">Default layout</p>
+            <div className="flex flex-col justify-between gap-4 py-3.5 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1 pr-2">
+                <p className="text-sm font-medium text-fg">Default layout</p>
                 <p className="text-xs text-muted-foreground">
                   How services are shown on the Services tab.
                 </p>
               </div>
-              <SegmentedControl
-                ariaLabel="Default layout"
-                value={layout}
-                options={LAYOUT_OPTIONS}
-                onChange={(v) => dispatch(setLayout(v))}
-              />
+              <div className="flex shrink-0 items-center justify-start sm:justify-end">
+                <SegmentedControl
+                  ariaLabel="Default layout"
+                  value={layout}
+                  options={LAYOUT_OPTIONS}
+                  onChange={(v) => dispatch(setLayout(v))}
+                  equalWidth
+                  className="w-full sm:w-[280px]"
+                />
+              </div>
             </div>
           </div>
         </Panel>
 
         {/* Shortcuts Panel */}
         <Panel title="Shortcuts" subtitle="System-wide hotkeys">
-          <div className="flex items-center justify-between gap-4 py-3.5">
-            <div>
-              <p className="text-sm font-medium text-foreground">Global toggle hotkey</p>
+          <div className="flex flex-col justify-between gap-4 py-3.5 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1 pr-2">
+              <p className="text-sm font-medium text-fg">Global toggle hotkey</p>
               <p className="text-xs text-muted-foreground">
                 Show and focus Stackroost from anywhere; press again to hide.
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded bg-muted px-2.5 py-1 font-mono text-xs text-foreground">
+            <div className="flex shrink-0 items-center justify-start gap-2 sm:justify-end">
+              <span className="rounded bg-muted px-2.5 py-1 font-mono text-xs text-fg">
                 {globalHotkey ? '⌃⌥Space — shows or hides Stackroost' : 'Off · ⌃⌥Space'}
               </span>
               <Button
@@ -115,8 +141,6 @@ export const SettingsPage = () => {
         {enabledModules.includes('maclean') && <MacCleanSettingsCard />}
 
         <AppUpdateCard />
-
-        <PrivacyCard />
 
         <DiagnosticsCard />
 

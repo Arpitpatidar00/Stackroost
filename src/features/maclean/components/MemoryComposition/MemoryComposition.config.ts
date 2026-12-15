@@ -8,12 +8,12 @@ export const PRESSURE: Record<
   warning: {
     dot: 'bg-warn-dot',
     label: 'Warning',
-    text: 'macOS is compressing memory and using swap to keep up. Quitting an app you aren’t using helps.',
+    text: 'macOS is squeezing memory and using the disk to keep up. Quitting an app you aren’t using helps.',
   },
   critical: {
     dot: 'bg-danger-dot',
     label: 'Critical',
-    text: 'Memory is exhausted: expect beach balls. Quit the biggest app below.',
+    text: 'Memory has run out, so expect spinning cursors. Quit the biggest app below.',
   },
   unknown: {
     dot: 'bg-stopped-dot',
@@ -24,24 +24,24 @@ export const PRESSURE: Record<
 
 // Shades of the one accent (plus neutral for cache): composition, not status.
 export const SEGMENTS = [
-  { key: 'appBytes', label: 'App memory', cls: 'bg-ember', hint: 'What your apps are using.' },
+  { key: 'appBytes', label: 'Apps', cls: 'bg-ember', hint: 'What your open apps use.' },
   {
     key: 'wiredBytes',
-    label: 'Wired',
+    label: 'macOS',
     cls: 'bg-ember/70',
-    hint: 'Held by macOS itself; can’t be moved.',
+    hint: 'The system itself; always needed.',
   },
   {
     key: 'compressedBytes',
-    label: 'Compressed',
+    label: 'Packed',
     cls: 'bg-ember/40',
-    hint: 'Squeezed in RAM to avoid swapping.',
+    hint: 'Squeezed smaller to save room.',
   },
   {
     key: 'cachedBytes',
-    label: 'Cached files',
+    label: 'Ready to reuse',
     cls: 'bg-fg-subtle/40',
-    hint: 'Given back instantly when apps need it.',
+    hint: 'Handed back the moment an app needs it.',
   },
-  { key: 'freeBytes', label: 'Free', cls: 'bg-list', hint: '' },
+  { key: 'freeBytes', label: 'Free', cls: 'bg-list', hint: 'Not in use.' },
 ] as const;

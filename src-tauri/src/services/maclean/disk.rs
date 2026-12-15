@@ -2,11 +2,26 @@
 // pending-update signal (`tmutil listlocalsnapshots /`). Parsers are pure and
 // tested on real captures in fixtures/maclean/.
 
+use crate::core::exec::{self, ExecOpts};
 use serde::Serialize;
-use std::process::Command;
+use std::path::Path;
+use std::time::Duration;
 
 pub const DATA_VOLUME: &str = "/System/Volumes/Data";
 const GB: u64 = 1024 * 1024 * 1024;
+
+pub fn format_bytes(b: u64) -> String {
+    let f = b as f64;
+    if f >= 1e9 {
+        format!("{:.1} GB", f / 1e9)
+    } else if f >= 1e6 {
+        format!("{:.1} MB", f / 1e6)
+    } else if f >= 1e3 {
+        format!("{:.1} KB", f / 1e3)
+    } else {
+        format!("{b} B")
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,8 +50,18 @@ pub fn parse_df(out: &str) -> Option<DiskStats> {
 }
 
 pub fn disk_stats() -> Option<DiskStats> {
-    let out = Command::new("df").args(["-k", DATA_VOLUME]).output().ok()?;
-    parse_df(&String::from_utf8_lossy(&out.stdout))
+    let out = exec::run(
+        "/bin/df",
+        &["-k", DATA_VOLUME],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .no_check_exit(),
+    )
+    .ok()?;
+    out.status
+        .success()
+        .then(|| parse_df(&out.stdout_str))
+        .flatten()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,11 +157,18 @@ pub fn parse_apfs_list(out: &str) -> Vec<Volume> {
 }
 
 pub fn apfs_volumes() -> Vec<Volume> {
-    Command::new("diskutil")
-        .args(["apfs", "list"])
-        .output()
-        .map(|o| parse_apfs_list(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+    exec::run(
+        "/usr/sbin/diskutil",
+        &["apfs", "list"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .with_max_out(4 * 1024 * 1024)
+            .no_check_exit(),
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| parse_apfs_list(&o.stdout_str))
+    .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -157,11 +189,176 @@ pub fn parse_local_snapshots(out: &str) -> LocalSnapshots {
 }
 
 pub fn local_snapshots() -> LocalSnapshots {
-    Command::new("tmutil")
-        .args(["listlocalsnapshots", "/"])
-        .output()
-        .map(|o| parse_local_snapshots(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+    exec::run(
+        "/usr/bin/tmutil",
+        &["listlocalsnapshots", "/"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .no_check_exit(),
+    )
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| parse_local_snapshots(&o.stdout_str))
+    .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotInfo {
+    pub name: String,
+    pub date: String,
+    pub kind: String, // "time_machine" | "system_update" | "third_party"
+    pub is_deletable: bool,
+    pub purgeable: bool,
+    pub xid: Option<String>,
+}
+
+pub fn parse_apfs_snapshots(out: &str) -> Vec<SnapshotInfo> {
+    let mut snapshots = Vec::new();
+    let mut current_name = String::new();
+    let mut current_xid: Option<String> = None;
+    let mut current_purgeable = false;
+
+    let flush = |snapshots: &mut Vec<SnapshotInfo>,
+                 name: &mut String,
+                 xid: &mut Option<String>,
+                 purgeable: &mut bool| {
+        if !name.is_empty() {
+            let n = name.clone();
+            let is_tm = n.contains("com.apple.TimeMachine.");
+            let is_up = n.contains("update") || n.contains("MSUPrepareUpdate");
+            let kind = if is_tm {
+                "time_machine".to_string()
+            } else if is_up {
+                "system_update".to_string()
+            } else {
+                "third_party".to_string()
+            };
+            let is_deletable = is_tm;
+            let date = if is_tm {
+                n.strip_prefix("com.apple.TimeMachine.")
+                    .and_then(|s| s.strip_suffix(".local").or(Some(s)))
+                    .unwrap_or(&n)
+                    .to_string()
+            } else {
+                String::new()
+            };
+            snapshots.push(SnapshotInfo {
+                name: n,
+                date,
+                kind,
+                is_deletable,
+                purgeable: *purgeable,
+                xid: xid.take(),
+            });
+            name.clear();
+            *purgeable = false;
+        }
+    };
+
+    for line in out.lines() {
+        let trimmed = line
+            .trim_start_matches(|c: char| c == '|' || c == '+' || c == '-' || c.is_whitespace());
+        if let Some(rest) = trimmed.strip_prefix("Name:") {
+            flush(
+                &mut snapshots,
+                &mut current_name,
+                &mut current_xid,
+                &mut current_purgeable,
+            );
+            current_name = rest.trim().to_string();
+        } else if let Some(rest) = trimmed.strip_prefix("XID:") {
+            current_xid = Some(rest.trim().to_string());
+        } else if let Some(rest) = trimmed.strip_prefix("Purgeable:") {
+            current_purgeable = rest.trim().eq_ignore_ascii_case("yes");
+        } else if trimmed.starts_with("com.apple.") {
+            flush(
+                &mut snapshots,
+                &mut current_name,
+                &mut current_xid,
+                &mut current_purgeable,
+            );
+            current_name = trimmed.to_string();
+        }
+    }
+    flush(
+        &mut snapshots,
+        &mut current_name,
+        &mut current_xid,
+        &mut current_purgeable,
+    );
+
+    snapshots
+}
+
+pub fn list_apfs_snapshots() -> Vec<SnapshotInfo> {
+    if let Ok(o) = exec::run(
+        "/usr/sbin/diskutil",
+        &["apfs", "listSnapshots", DATA_VOLUME],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .with_max_out(4 * 1024 * 1024)
+            .no_check_exit(),
+    ) {
+        if o.status.success() {
+            let parsed = parse_apfs_snapshots(&o.stdout_str);
+            if !parsed.is_empty() {
+                return parsed;
+            }
+        }
+    }
+    if let Ok(o) = exec::run(
+        "/usr/bin/tmutil",
+        &["listlocalsnapshots", "/"],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(15))
+            .no_check_exit(),
+    ) {
+        if o.status.success() {
+            return parse_apfs_snapshots(&o.stdout_str);
+        }
+    }
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
+pub fn query_purgeable_bytes_at(path: &Path) -> Option<u64> {
+    use objc2_foundation::{
+        NSArray, NSNumber, NSString, NSURLVolumeAvailableCapacityForImportantUsageKey,
+        NSURLVolumeAvailableCapacityKey, NSURL,
+    };
+
+    let ns_path = NSString::from_str(&path.to_string_lossy());
+    let url = NSURL::fileURLWithPath(&ns_path);
+    let keys = unsafe {
+        NSArray::from_slice(&[
+            NSURLVolumeAvailableCapacityForImportantUsageKey,
+            NSURLVolumeAvailableCapacityKey,
+        ])
+    };
+    let values = url.resourceValuesForKeys_error(&keys).ok()?;
+    let avail = unsafe {
+        values
+            .objectForKey(NSURLVolumeAvailableCapacityKey)
+            .and_then(|obj| obj.downcast::<NSNumber>().ok())
+            .map(|n| n.longLongValue())
+    }?;
+    let important = unsafe {
+        values
+            .objectForKey(NSURLVolumeAvailableCapacityForImportantUsageKey)
+            .and_then(|obj| obj.downcast::<NSNumber>().ok())
+            .map(|n| n.longLongValue())
+    }?;
+    Some((important - avail).max(0) as u64)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn query_purgeable_bytes_at(_path: &Path) -> Option<u64> {
+    None
+}
+
+pub fn query_purgeable_bytes() -> u64 {
+    query_purgeable_bytes_at(Path::new(DATA_VOLUME)).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -216,5 +413,38 @@ mod tests {
         );
         assert!(s.pending_update);
         assert_eq!(s.time_machine, 2);
+    }
+
+    #[test]
+    fn parse_apfs_snapshots_formats() {
+        let text = r#"Snapshots for disk3s7 (2 found)
+|
++-- Name:        com.apple.TimeMachine.2026-10-24-220511.local
+|   XID:         12345
+|   Purgeable:   Yes
+|   NOTE:        This snapshot is purgeable
+|
++-- Name:        com.apple.os.update-MSUPrepareUpdate
+    XID:         12346
+    Purgeable:   No
+"#;
+        let list = parse_apfs_snapshots(text);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].kind, "time_machine");
+        assert!(list[0].is_deletable);
+        assert!(list[0].purgeable);
+        assert_eq!(list[0].date, "2026-10-24-220511");
+        assert_eq!(list[0].xid.as_deref(), Some("12345"));
+
+        assert_eq!(list[1].kind, "system_update");
+        assert!(!list[1].is_deletable);
+        assert!(!list[1].purgeable);
+        assert_eq!(list[1].xid.as_deref(), Some("12346"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_purgeable_query_works_without_swift() {
+        assert!(query_purgeable_bytes_at(Path::new(DATA_VOLUME)).is_some());
     }
 }

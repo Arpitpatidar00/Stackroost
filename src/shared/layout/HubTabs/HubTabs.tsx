@@ -16,7 +16,11 @@ export const HubTabs = () => {
   return (
     <div className="flex shrink-0 flex-col gap-2 pb-3">
       {hub.tabs.length > 1 && (
-        <div role="tablist" aria-label={hub.label} className="flex flex-wrap items-center gap-1">
+        <div
+          role="tablist"
+          aria-label={hub.label}
+          className="flex flex-wrap items-center gap-1 self-start rounded-full border border-hairline bg-list p-1"
+        >
           {hub.tabs.map(({ tab, label, icon: Icon }) => {
             const active = tab === activeTab;
             return (
@@ -27,10 +31,10 @@ export const HubTabs = () => {
                 aria-selected={active}
                 onClick={() => dispatch(setActiveTab(tab))}
                 className={cn(
-                  'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                   active
-                    ? 'bg-ember-soft text-ember-text'
-                    : 'text-fg-muted hover:bg-list hover:text-fg',
+                    ? 'bg-fg font-semibold text-canvas'
+                    : 'font-medium text-fg-muted hover:text-fg',
                 )}
               >
                 <Icon className="size-4" />

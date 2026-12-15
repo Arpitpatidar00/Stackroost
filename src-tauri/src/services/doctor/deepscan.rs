@@ -411,109 +411,13 @@ fn run_dev_caches() -> Vec<Finding> {
     out
 }
 
-// --- pnpm store versions ------------------------------------------------------------
+use crate::services::storage_engines::deepscan as engine;
+pub use engine::{is_orphan_store, scan_pnpm_stores, PnpmStores};
 
-struct PnpmStores {
-    /// Store-version dirs pnpm no longer uses, e.g. `~/Library/pnpm/store/v10`.
-    orphans: Vec<PathBuf>,
-    orphan_bytes: u64,
-    active: Option<PathBuf>,
-    active_bytes: u64,
-}
-
-impl PnpmStores {
-    fn orphan_names(&self) -> String {
-        let names: Vec<_> = self
-            .orphans
-            .iter()
-            .filter_map(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .collect();
-        names.join(", ")
-    }
-    fn active_name(&self) -> String {
-        self.active
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "another folder".into())
-    }
-}
-
-/// A store-version dir pnpm has moved off. `active` is the *name* pnpm itself
-/// reports (`v11`) — names, not paths, because `pnpm store path` can come back
-/// through a different but equivalent prefix (`/private/...`, a symlinked
-/// home) and a path compare would then mark the LIVE store as an orphan.
-/// `None` means we couldn't ask pnpm → nothing is an orphan (fail closed: this
-/// decides a multi-GB delete).
-fn is_orphan_store(name: &str, active: Option<&str>) -> bool {
-    let Some(active) = active else { return false };
-    name != active
-        && name
-            .strip_prefix('v')
-            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// The version dir pnpm is using right now — its own answer is the only
-/// authority; guessing "highest vN" would eventually delete the live store.
-fn pnpm_active_store() -> Option<PathBuf> {
-    let out = Command::new("pnpm").args(["store", "path"]).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-    path.is_dir().then_some(path)
-}
-
-fn scan_pnpm_stores() -> PnpmStores {
-    let active = pnpm_active_store();
-    let active_name = active
-        .as_ref()
-        .and_then(|p| p.file_name())
-        .map(|n| n.to_string_lossy().into_owned());
-    let mut orphans = Vec::new();
-    let mut orphan_bytes = 0;
-    if let Some(root) = cache_path("Library/pnpm/store") {
-        if let Ok(rd) = std::fs::read_dir(&root) {
-            for entry in rd.filter_map(Result::ok) {
-                let dir = entry.path();
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if dir.is_dir() && is_orphan_store(&name, active_name.as_deref()) {
-                    orphan_bytes += du_bytes(&dir);
-                    orphans.push(dir);
-                }
-            }
-        }
-    }
-    let active_bytes = active.as_deref().map_or(0, du_bytes);
-    PnpmStores {
-        orphans,
-        orphan_bytes,
-        active,
-        active_bytes,
-    }
-}
-
-/// Re-scans at fix time (never trusts a stale finding) and refuses anything
-/// that isn't a direct child of the store root — the same defense-in-depth the
-/// VSCode orphan cleanup uses.
 fn delete_pnpm_orphan_stores() -> AppResult<String> {
-    let root = cache_path("Library/pnpm/store")
-        .ok_or_else(|| AppError::NotFound("HOME not set".into()))?;
-    let scan = scan_pnpm_stores();
-    if scan.orphans.is_empty() {
+    let (removed, freed) = engine::delete_pnpm_orphan_stores()?;
+    if removed == 0 {
         return Ok("No orphaned pnpm stores.".into());
-    }
-    let (mut removed, mut freed) = (0usize, 0u64);
-    for dir in &scan.orphans {
-        if dir.parent() != Some(root.as_path()) {
-            continue;
-        }
-        let bytes = du_bytes(dir);
-        if std::fs::remove_dir_all(dir).is_ok() {
-            removed += 1;
-            freed += bytes;
-        }
     }
     super::claude::journal(&format!(
         r#"{{"tsEpoch":{},"action":"deletePnpmOrphanStores","removed":{removed},"freedBytes":{freed}}}"#,

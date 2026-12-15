@@ -34,7 +34,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'e2e/guards.test.ts'],
     passWithNoTests: true,
   },
 });

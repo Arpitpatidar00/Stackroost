@@ -1,5 +1,5 @@
               List of relations
- Schema |       Name        | Type  |  Owner   
+ Schema |       Name        | Type  |  Owner
 --------+-------------------+-------+----------
  public | users             | table | postgres
  public | sessions          | table | postgres

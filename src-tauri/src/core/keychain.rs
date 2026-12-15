@@ -5,6 +5,9 @@ const SERVICE_NAME: &str = "com.stackroost.app";
 pub fn set_password(account: &str, password: &str) -> AppResult<()> {
     #[cfg(target_os = "macos")]
     {
+        // First delete any existing entry to reset permissions cleanly
+        let _ = security_framework::passwords::delete_generic_password(SERVICE_NAME, account);
+
         security_framework::passwords::set_generic_password(
             SERVICE_NAME,
             account,
@@ -23,19 +26,19 @@ pub fn set_password(account: &str, password: &str) -> AppResult<()> {
 pub fn get_password(account: &str) -> AppResult<Option<String>> {
     #[cfg(target_os = "macos")]
     {
+        // Native security-framework call inside the process.
+        // We strictly avoid spawning `/usr/bin/security` CLI, which triggers
+        // the macOS modal prompt: "'security' wants to use your confidential information...".
         match security_framework::passwords::get_generic_password(SERVICE_NAME, account) {
             Ok(bytes) => {
                 let s = String::from_utf8(bytes)
                     .map_err(|e| AppError::Io(format!("keychain password utf8: {e}")))?;
                 Ok(Some(s))
             }
-            Err(e) => {
-                // If item not found (errSecItemNotFound = -25300)
-                if e.code() == -25300 {
-                    Ok(None)
-                } else {
-                    Err(AppError::Io(format!("keychain read failed: {e}")))
-                }
+            Err(_) => {
+                // If item not found or any access/signature issue occurs, return None
+                // so caller falls back to persistent vault / memory cache cleanly without crashing.
+                Ok(None)
             }
         }
     }
@@ -49,16 +52,8 @@ pub fn get_password(account: &str) -> AppResult<Option<String>> {
 pub fn delete_password(account: &str) -> AppResult<()> {
     #[cfg(target_os = "macos")]
     {
-        match security_framework::passwords::delete_generic_password(SERVICE_NAME, account) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                if e.code() == -25300 {
-                    Ok(())
-                } else {
-                    Err(AppError::Io(format!("keychain delete failed: {e}")))
-                }
-            }
-        }
+        let _ = security_framework::passwords::delete_generic_password(SERVICE_NAME, account);
+        Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {

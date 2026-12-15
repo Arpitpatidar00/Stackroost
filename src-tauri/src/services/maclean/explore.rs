@@ -3,7 +3,7 @@
 // unavailable iOS simulators. All read-only. The frontend names a map row by
 // id; Rust picks the folders.
 
-use super::measure::du;
+use super::index::{dir_bytes_or_walk, StorageIndex};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -54,6 +54,16 @@ pub fn drill(
     brew_prefix: Option<&str>,
     cancel: &AtomicBool,
 ) -> Option<Vec<Child>> {
+    drill_indexed(id, home, brew_prefix, None, cancel)
+}
+
+pub fn drill_indexed(
+    id: &str,
+    home: &Path,
+    brew_prefix: Option<&str>,
+    index: Option<&StorageIndex>,
+    cancel: &AtomicBool,
+) -> Option<Vec<Child>> {
     let (roots, ignore) = drill_roots(id, home, brew_prefix)?;
     let mut kids: Vec<Child> = Vec::new();
     for root in &roots {
@@ -75,7 +85,7 @@ pub fn drill(
             if !p.exists() {
                 continue;
             }
-            let bytes = du(&[&p], ignore, cancel)?;
+            let bytes = dir_bytes_or_walk(index, &[&p], ignore, cancel)?;
             let name = if roots.len() > 1 {
                 format!("~/{}", p.file_name()?.to_string_lossy())
             } else {
@@ -144,9 +154,17 @@ pub const LARGE_FILE_MIN: u64 = GIB;
 
 /// iPhone/iPad backups. `None` when unreadable (needs Full Disk Access) or absent.
 pub fn ios_backups(home: &Path, cancel: &AtomicBool) -> Option<u64> {
+    ios_backups_indexed(home, None, cancel)
+}
+
+pub fn ios_backups_indexed(
+    home: &Path,
+    index: Option<&StorageIndex>,
+    cancel: &AtomicBool,
+) -> Option<u64> {
     let p = home.join("Library/Application Support/MobileSync/Backup");
     std::fs::read_dir(&p).ok()?;
-    du(&[&p], &[], cancel)
+    dir_bytes_or_walk(index, &[&p], &[], cancel)
 }
 
 /// `xcrun simctl list devices unavailable -j` → device folders of simulators

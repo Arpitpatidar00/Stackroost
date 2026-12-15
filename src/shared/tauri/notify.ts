@@ -5,11 +5,17 @@ import {
 } from '@tauri-apps/plugin-notification';
 import { invoke } from '@tauri-apps/api/core';
 import { CMD } from './commands';
+import { isTauri } from './invoke';
 
 let granted: boolean | null = null;
 
 /** Native notification when a service stops unexpectedly (crash / external stop). */
 export async function notifyCrash(displayName: string): Promise<void> {
+  if (import.meta.env.DEV && !isTauri()) {
+    const { notifyShim } = await import('./browserShims/notify');
+    notifyShim({ title: 'Service stopped', body: `${displayName} stopped unexpectedly.` });
+    return;
+  }
   try {
     if (granted === null) {
       granted = (await isPermissionGranted()) || (await requestPermission()) === 'granted';
@@ -24,11 +30,13 @@ export async function notifyCrash(displayName: string): Promise<void> {
 
 /** Push the running-count label into the menu-bar tray. */
 export function setTrayTitle(title: string): void {
+  if (import.meta.env.DEV && !isTauri()) return;
   void invoke(CMD.SET_TRAY_TITLE, { title }).catch(() => {});
 }
 
 /** Rebuild the tray menu's Active Services list (checkmark = running). */
 export function setTrayServices(services: { name: string; running: boolean }[]): void {
+  if (import.meta.env.DEV && !isTauri()) return;
   void invoke(CMD.SET_TRAY_SERVICES, { services }).catch(() => {});
 }
 
@@ -42,5 +50,6 @@ export interface TrayServerItem {
 
 /** Rebuild the tray menu's Connected Servers list. */
 export function setTrayServers(servers: TrayServerItem[]): void {
+  if (import.meta.env.DEV && !isTauri()) return;
   void invoke(CMD.SET_TRAY_SERVERS, { servers }).catch(() => {});
 }

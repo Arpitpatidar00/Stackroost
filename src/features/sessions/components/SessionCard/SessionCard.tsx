@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatDuration, formatTime } from '@/shared/lib/format';
 import { useLiveUptime } from '@/features/sessions/hooks/useLiveUptime';
-import { iconFor } from '@/features/services/components/ServiceCard';
+import { ServiceIcon } from '@/features/services/components/ServiceIcon';
 import { Badge } from '@/shared/ui/Badge';
 import type { Run } from '@/shared/state/sessionsSlice';
+import { useNow } from '@/shared/lib/useNow';
+import { cn } from '@/shared/lib/cn';
+import { daysRan, describeDays } from '@/features/sessions/utils/daysRan';
 
 interface Props {
   formula: string;
@@ -15,11 +18,12 @@ interface Props {
 export const SessionCard = ({ formula, displayName, runs }: Props) => {
   const [open, setOpen] = useState(false);
   const liveUptime = useLiveUptime(formula);
-  const now = Date.now();
+  // A run still going counts up to now: tick only while one is.
+  const now = useNow(runs.some((r) => r.endMs === null) ? 1000 : undefined);
+  const days = daysRan(runs, now);
   const totalSecs = Math.floor(
     runs.reduce((sum, r) => sum + ((r.endMs ?? now) - r.startMs), 0) / 1000,
   );
-  const Icon = iconFor(formula);
 
   return (
     <div className="rounded-xl shadow-edge glass transition-all hover:bg-glass-strong">
@@ -28,24 +32,35 @@ export const SessionCard = ({ formula, displayName, runs }: Props) => {
         onClick={() => setOpen((o) => !o)}
         className="flex w-full cursor-pointer items-center gap-3 p-4 text-left select-none"
       >
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-          <Icon className="size-4" />
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-fg">
+          <ServiceIcon formula={formula} className="size-4" />
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="truncate font-semibold text-foreground">{displayName}</span>
+          <span className="truncate font-semibold text-fg">{displayName}</span>
           {liveUptime !== null && (
             <Badge tone="success" size="sm" dot>
               up {formatDuration(liveUptime)}
             </Badge>
           )}
         </div>
-        <div className="shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
-          <div className="font-semibold text-foreground">{formatDuration(totalSecs)}</div>
-          <div>Total uptime</div>
+        <div
+          role="img"
+          aria-label={`${displayName}: ${describeDays(days).toLowerCase()} in the last 14 days`}
+          className="hidden flex-[0_1_280px] grid-cols-14 gap-1 sm:grid"
+        >
+          {days.map((ran, i) => (
+            <span
+              key={i}
+              className={cn('h-5 rounded-[5px]', ran ? 'bg-ember' : 'bg-list')}
+              aria-hidden
+            />
+          ))}
         </div>
-        <div className="w-12 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
-          <div className="font-semibold text-foreground">{runs.length}</div>
-          <div>Runs</div>
+        <div className="w-32 shrink-0 text-right text-xs text-fg-muted">
+          <div className="font-medium text-fg">{describeDays(days)}</div>
+          <div>
+            {formatDuration(totalSecs)} in {runs.length} run{runs.length === 1 ? '' : 's'}
+          </div>
         </div>
         {runs.length > 0 ? (
           open ? (

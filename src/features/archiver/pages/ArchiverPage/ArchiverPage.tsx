@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { FolderOpen, Settings2, Search } from 'lucide-react';
+import { FolderOpen, MessagesSquare, Settings2, Search } from 'lucide-react';
 import { TranscriptSearchModal } from '../../components/TranscriptSearchModal';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Panel } from '@/shared/ui/Panel';
+import { StatusHero } from '@/shared/ui/StatusHero';
 import { formatBytes } from '@/shared/lib/format';
 import { useArchivedChats, useClaudeProjects } from '@/features/archiver/api/useArchiver';
 import { ArchiveSettingsDialog } from '@/features/archiver/components/ArchiveSettingsDialog';
@@ -44,42 +45,56 @@ export const ArchiverPage = () => {
 
   const totalChats = rows.reduce((n, r) => n + (r.live?.sessions ?? 0), 0);
   const archiveBytes = (archived.data ?? []).reduce((n, p) => n + p.totalBytes, 0);
-  const subtitle = isPending
-    ? 'Claude chat archive'
-    : `${rows.length} projects · ${totalChats} live chats · ${formatBytes(archiveBytes)} archived`;
+  const liveProjects = rows.filter((r) => r.live).length;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-4">
-        <p className="sr-caption tabular-nums">{subtitle}</p>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="glass"
-            size="sm"
-            aria-label="Search transcripts"
-            title="Search transcripts"
-            onClick={() => setSearchOpen(true)}
-          >
-            <Search className="size-4" />
-            Search Chats
-          </Button>
-          <Button
-            variant="glass"
-            size="sm"
-            aria-label="Archive settings"
-            title="Archive settings"
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Settings2 className="size-4" />
-            Archive Settings
-          </Button>
-        </div>
-      </div>
+      <StatusHero
+        className="mb-4 shrink-0"
+        icon={MessagesSquare}
+        tone={isPending ? 'neutral' : 'ember'}
+        title={
+          isPending
+            ? 'Reading your Claude chats…'
+            : totalChats === 0 && archiveBytes === 0
+              ? 'No Claude chats on this Mac yet'
+              : `${totalChats} chat${totalChats === 1 ? '' : 's'} across ${liveProjects} project${liveProjects === 1 ? '' : 's'}`
+        }
+        detail={
+          isPending
+            ? undefined
+            : `${formatBytes(archiveBytes)} kept in your archive. Search any past chat, then copy the command to pick it back up.`
+        }
+        actions={
+          <>
+            <Button
+              variant="ember"
+              size="sm"
+              aria-label="Search transcripts"
+              title="Search transcripts"
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search className="size-4" />
+              Search chats
+            </Button>
+            <Button
+              variant="glass"
+              size="sm"
+              aria-label="Archive settings"
+              title="Archive settings"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings2 className="size-4" />
+              Archive settings
+            </Button>
+          </>
+        }
+      />
 
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-5 md:grid-cols-[340px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
         <Panel
           title="Projects"
-          subtitle="Claude Code workspace history"
+          subtitle="Folders you used Claude Code in"
           className="flex min-h-0 flex-col overflow-hidden p-4"
         >
           <ArchiverProjectsList
