@@ -3,6 +3,17 @@ import { LicensePage } from '../../pages/LicensePage';
 import { CMD } from '@/shared/tauri/commands';
 
 test.describe('License › feature suite', () => {
+  test('signs in with Google from settings, without a key', async ({ page, mock, app }) => {
+    await mock.reset('default'); // unactivated license
+    await app.goto('settings');
+    const region = page.getByRole('region', { name: 'License' });
+    await region.getByRole('button', { name: 'Continue with Google' }).click();
+
+    await expect.poll(() => mock.calls(CMD.LICENSE_CONNECT)).toHaveLength(1);
+    await expect(region.getByText(/^Active\. Next check due by/)).toBeVisible();
+    await expect(region.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
+  });
+
   test('activates a license key from settings', async ({ page, mock, app }) => {
     await mock.reset('default'); // unactivated license
     await app.goto('settings');

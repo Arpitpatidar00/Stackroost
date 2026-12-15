@@ -1,8 +1,10 @@
-// Subscription license (stackroost-backend, docs/INTEGRATION.md). A license key
-// activates this Mac and returns an Ed25519-signed token listing what the plan
+// Subscription license (stackroost-backend, docs/INTEGRATION.md). Signing in with
+// Google (`connect`) or a license key activates this Mac and returns an Ed25519-signed token listing what the plan
 // unlocks. The token is verified locally, so opening the app needs no network;
 // `core::capabilities` + `module_gate` enforce it, and `restrict` keeps
 // background jobs inside the plan too.
+
+pub mod connect;
 
 use crate::core::error::{AppError, AppResult};
 use crate::core::exec::{run, ExecOpts};
@@ -17,12 +19,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const API_URL: &str = match option_env!("STACKROOST_API_URL") {
     Some(url) => url,
     None if cfg!(debug_assertions) => "http://localhost:4000",
-    None => "https://api.stackroost.dev",
+    None => "https://stackroost.dpdns.org/api",
 };
-pub const WEBSITE_URL: &str = match option_env!("STACKROOST_WEBSITE_URL") {
+const WEBSITE_URL: &str = match option_env!("STACKROOST_WEBSITE_URL") {
     Some(url) => url,
     None if cfg!(debug_assertions) => "http://localhost:3000",
-    None => "https://stackroost.dev",
+    None => "https://stackroost.dpdns.org",
 };
 /// Raw Ed25519 public key (base64url) of the PRODUCTION backend's
 /// LICENSE_SIGNING_PUBLIC_KEY. Release builds always embed exactly this.
@@ -40,7 +42,6 @@ const LOCKED: &str = "__locked__";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Stored {
-    license_key: Option<String>,
     token: Option<String>,
 }
 
@@ -156,11 +157,21 @@ pub(crate) fn api_base() -> String {
     std::env::var("STACKROOST_API_URL").unwrap_or_else(|_| API_URL.to_string())
 }
 
+/// The website (a runtime `STACKROOST_WEBSITE_URL` wins, for local testing).
+pub(crate) fn website_base() -> String {
+    std::env::var("STACKROOST_WEBSITE_URL").unwrap_or_else(|_| WEBSITE_URL.to_string())
+}
+
+/// `host[:port]` of a base URL, without its path: what the network allow-list names.
+pub(crate) fn host_of(base_url: &str) -> &str {
+    let rest = base_url.split_once("://").map_or(base_url, |(_, r)| r);
+    rest.split('/').next().unwrap_or(rest)
+}
+
 fn api(path: &str, body: &Value) -> AppResult<Value> {
     let base_url = api_base();
-    let host = base_url.split("://").nth(1).unwrap_or(&base_url);
-    crate::core::net::check_outbound_allowed(host)?;
-    // Body over stdin: the license key must not appear in the process list.
+    crate::core::net::check_outbound_allowed(host_of(&base_url))?;
+    // Body over stdin: license keys, codes and tokens must not appear in the process list.
     let out = run(
         "curl",
         &[
@@ -276,19 +287,34 @@ impl LicenseState {
                 "That license key is not valid.".into(),
             ));
         }
+        self.unlock("activate", json!({ "licenseKey": key }))
+    }
+
+    /// "Continue with Google": signs in on the website and unlocks this Mac, no key needed.
+    pub fn connect(&self) -> AppResult<LicenseStatus> {
+        connect::run(
+            &website_base(),
+            |url| {
+                run("/usr/bin/open", &[url], ExecOpts::default())
+                    .map(|_| ())
+                    .map_err(|_| AppError::Io("Couldn't open your browser.".into()))
+            },
+            |code, verifier| {
+                self.unlock("connect", json!({ "code": code, "codeVerifier": verifier }))
+            },
+        )
+    }
+
+    /// Sends a credential with this Mac's details and keeps the token that comes back.
+    fn unlock(&self, path: &str, mut body: Value) -> AppResult<LicenseStatus> {
         let device = self
             .device
             .as_deref()
             .ok_or_else(|| AppError::Io("Couldn't identify this Mac.".into()))?;
-        let data = api(
-            "activate",
-            &json!({
-                "licenseKey": key,
-                "deviceId": device,
-                "deviceName": device_name(),
-                "appVersion": app_version(),
-            }),
-        )?;
+        body["deviceId"] = json!(device);
+        body["deviceName"] = json!(device_name());
+        body["appVersion"] = json!(app_version());
+        let data = api(path, &body)?;
         let token = data["token"].as_str().unwrap_or_default();
         if self.verified(Some(token)).is_none() {
             return Err(AppError::Parse(
@@ -296,7 +322,6 @@ impl LicenseState {
             ));
         }
         self.store(Stored {
-            license_key: Some(key.to_string()),
             token: Some(token.to_string()),
         })?;
         Ok(self.status())
@@ -322,7 +347,6 @@ impl LicenseState {
                 }
                 self.store(Stored {
                     token: Some(token.to_string()),
-                    ..stored
                 })?;
             }
             Err(AppError::Forbidden(_)) => self.store(Stored::default())?,
@@ -331,15 +355,12 @@ impl LicenseState {
         Ok(self.status())
     }
 
-    /// Frees this Mac's seat. Only a network failure keeps the local activation,
-    /// so a rotated key can still be removed here.
+    /// Frees this Mac's seat. Only a network failure keeps the local activation.
+    /// Uses the token: it works however this Mac was unlocked, and after the key is replaced.
     pub fn deactivate(&self) -> AppResult<LicenseStatus> {
         let stored = self.lock().0.clone();
-        if let (Some(key), Some(device)) = (&stored.license_key, &self.device) {
-            match api(
-                "deactivate",
-                &json!({ "licenseKey": key, "deviceId": device }),
-            ) {
+        if let Some(token) = &stored.token {
+            match api("deactivate", &json!({ "token": token })) {
                 Ok(_) | Err(AppError::Forbidden(_)) => {}
                 Err(e) => return Err(e),
             }
@@ -466,6 +487,25 @@ mod tests {
     }
 
     #[test]
+    fn release_servers_are_declared_by_host() {
+        assert_eq!(
+            host_of("https://stackroost.dpdns.org/api"),
+            "stackroost.dpdns.org"
+        );
+        assert_eq!(host_of("http://localhost:4000"), "localhost:4000");
+        let release = host_of("https://stackroost.dpdns.org/api");
+        assert!(crate::core::net::check_outbound_allowed(release).is_ok());
+        assert!(crate::core::net::check_outbound_allowed(host_of(API_URL)).is_ok());
+    }
+
+    #[test]
+    fn a_file_from_before_google_sign_in_still_loads() {
+        let old = r#"{"license_key":"SR-OLD","token":"t"}"#;
+        let stored: Stored = serde_json::from_str(old).unwrap();
+        assert_eq!(stored.token.as_deref(), Some("t"));
+    }
+
+    #[test]
     fn reads_the_platform_uuid() {
         let out = "  \"IOPlatformSerialNumber\" = \"X\"\n  \"IOPlatformUUID\" = \"ABC-123\"\n";
         assert_eq!(parse_platform_uuid(out), Some("ABC-123"));
@@ -486,6 +526,35 @@ mod tests {
         assert!(state.allows_module(&s.modules[0]));
         assert_eq!(state.refresh().unwrap().plan, s.plan);
         assert!(!state.deactivate().unwrap().activated);
+    }
+
+    /// Google sign-in against a running backend and website. The page to open is written to
+    /// LICENSE_URL_FILE instead of opening a browser, so a script can drive it:
+    /// LICENSE_URL_FILE=<path> cargo test license_live_connect -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn license_live_connect() {
+        let url_file = std::env::var("LICENSE_URL_FILE").expect("LICENSE_URL_FILE");
+        let dir = std::env::temp_dir().join(format!("sr-connect-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = LicenseState::load(dir.clone());
+        let status = connect::run(
+            &website_base(),
+            |url| std::fs::write(&url_file, url).map_err(|e| AppError::Io(e.to_string())),
+            |code, verifier| {
+                state.unlock("connect", json!({ "code": code, "codeVerifier": verifier }))
+            },
+        )
+        .unwrap();
+        println!(
+            "connected: plan {:?}, {} modules",
+            status.plan,
+            status.modules.len()
+        );
+        assert!(status.activated && state.allows_module(&status.modules[0]));
+        assert_eq!(state.refresh().unwrap().plan, status.plan);
+        assert!(!state.deactivate().unwrap().activated);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// End-to-end against a running backend, one step per run so a script can

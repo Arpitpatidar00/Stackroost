@@ -5,6 +5,8 @@ export const CMD = {
   GET_APP_CONTEXT: 'get_app_context',
   LICENSE_STATUS: 'license_status',
   LICENSE_ACTIVATE: 'license_activate',
+  LICENSE_CONNECT: 'license_connect',
+  LICENSE_CONNECT_CANCEL: 'license_connect_cancel',
   LICENSE_REFRESH: 'license_refresh',
   LICENSE_DEACTIVATE: 'license_deactivate',
   LICENSE_OPEN_WEBSITE: 'license_open_website',

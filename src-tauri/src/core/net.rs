@@ -54,8 +54,8 @@ pub fn declared_destinations() -> Vec<NetDestination> {
         },
         NetDestination {
             id: "license_api".into(),
-            host_pattern: "api.stackroost.dev".into(),
-            purpose: "Activate and refresh your subscription license (key, hashed Mac id, Mac name, app version)".into(),
+            host_pattern: "stackroost.dpdns.org".into(),
+            purpose: "Sign in, activate and refresh your license (sign-in code or key, hashed Mac id, Mac name, app version)".into(),
             module: "license".into(),
             outbound: true,
             user_configured: false,
@@ -229,7 +229,7 @@ mod tests {
     fn test_is_destination_allowed() {
         assert!(is_destination_allowed("api.github.com"));
         assert!(is_destination_allowed("rdap.org"));
-        assert!(is_destination_allowed("api.stackroost.dev"));
+        assert!(is_destination_allowed("stackroost.dpdns.org"));
         assert!(is_destination_allowed("1.1.1.1"));
         assert!(is_destination_allowed("ce.us-east-1.amazonaws.com"));
         assert!(is_destination_allowed("127.0.0.1:11434"));
@@ -250,7 +250,7 @@ mod tests {
             cfg!(debug_assertions)
         );
         // Never a wildcard: other subdomains stay blocked.
-        assert!(!is_destination_allowed("evil.stackroost.dev"));
+        assert!(!is_destination_allowed("evil.stackroost.dpdns.org"));
         assert!(!is_destination_allowed(
             "evil.arpitpatidarappi01.workers.dev"
         ));

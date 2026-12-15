@@ -4,7 +4,7 @@
 use crate::commands::blocking;
 use crate::core::error::{AppError, AppResult};
 use crate::core::mutation::{mutation, mutation_unattended, MutationSpec};
-use crate::services::license::{LicenseState, LicenseStatus, WEBSITE_URL};
+use crate::services::license::{connect, website_base, LicenseState, LicenseStatus};
 use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
@@ -25,6 +25,29 @@ pub async fn license_activate(app: AppHandle, license_key: String) -> AppResult<
         Ok(status)
     })
     .await
+}
+
+/// "Continue with Google": waits while the user signs in and confirms in their browser.
+#[tauri::command]
+pub async fn license_connect(app: AppHandle) -> AppResult<LicenseStatus> {
+    blocking(move || {
+        let guard = mutation_unattended(MutationSpec::new(
+            "Sign in with Google",
+            "Unlock this Mac with your Stackroost account",
+            "license_connect",
+        ));
+        let status = app.state::<LicenseState>().connect()?;
+        guard.success("connected");
+        crate::services::tray::show_main(&app);
+        Ok(status)
+    })
+    .await
+}
+
+/// Stops waiting for the browser; `license_connect` then answers `cancelled`.
+#[tauri::command]
+pub fn license_connect_cancel() {
+    connect::cancel();
 }
 
 #[tauri::command]
@@ -55,9 +78,10 @@ pub async fn license_deactivate(app: AppHandle) -> AppResult<LicenseStatus> {
 /// (`download` is the fallback when an in-app update can't install).
 #[tauri::command]
 pub async fn license_open_website(page: String) -> AppResult<()> {
+    let website = website_base();
     let url = match page.as_str() {
-        "pricing" | "account" => format!("{WEBSITE_URL}/{page}"),
-        "download" => format!("{WEBSITE_URL}/#download"),
+        "pricing" | "account" => format!("{website}/{page}"),
+        "download" => format!("{website}/#download"),
         _ => return Err(AppError::InvalidName("unknown page".into())),
     };
     blocking(move || {

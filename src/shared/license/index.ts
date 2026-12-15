@@ -1,6 +1,8 @@
 export {
+  cancelConnectLicense,
   openLicenseWebsite,
   useActivateLicense,
+  useConnectLicense,
   useDeactivateLicense,
   useLicense,
   useRefreshLicense,

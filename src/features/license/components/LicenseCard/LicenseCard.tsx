@@ -5,16 +5,19 @@ import { Input } from '@/shared/ui/Field';
 import { Panel } from '@/shared/ui/Panel';
 import { formatTime } from '@/shared/lib/format';
 import {
+  cancelConnectLicense,
   openLicenseWebsite,
   useActivateLicense,
+  useConnectLicense,
   useDeactivateLicense,
   useLicense,
   useRefreshLicense,
 } from '@/shared/license';
 
-/** Activate this Mac with the emailed key; show the plan and manage it on the website. */
+/** Unlock this Mac with Google (or the emailed key); show the plan and manage it on the website. */
 export const LicenseCard = ({ className }: { className?: string }) => {
   const { data } = useLicense();
+  const connect = useConnectLicense();
   const activate = useActivateLicense();
   const refresh = useRefreshLicense();
   const deactivate = useDeactivateLicense();
@@ -28,7 +31,7 @@ export const LicenseCard = ({ className }: { className?: string }) => {
       subtitle={
         data.plan
           ? 'Your plan decides which features are on. Stackroost checks it offline and renews it in the background.'
-          : 'Subscribe on the website, then paste the key from your email to unlock Stackroost.'
+          : 'Sign in to unlock Stackroost. New here? Signing in creates your account.'
       }
       className={className}
       action={data.plan ? <Badge variant="neutral">{data.plan}</Badge> : undefined}
@@ -63,34 +66,56 @@ export const LicenseCard = ({ className }: { className?: string }) => {
           </div>
         </div>
       ) : (
-        <form
-          className="mt-2 flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            activate.mutate(key, { onSuccess: () => setKey('') });
-          }}
-        >
-          <Input
-            aria-label="License key"
-            placeholder="SR-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
-            autoComplete="off"
-            spellCheck={false}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            className="min-w-[18rem] flex-1 font-mono"
-          />
-          <Button type="submit" size="sm" disabled={!key.trim() || activate.isPending}>
-            {activate.isPending ? 'Activating…' : 'Activate'}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void openLicenseWebsite('pricing')}
+        <div className="mt-2 space-y-4">
+          {connect.isPending ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="status" className="text-sm text-fg-muted">
+                Finish signing in in your browser, then choose “Connect this Mac”.
+              </p>
+              <Button variant="outline" size="sm" onClick={() => void cancelConnectLicense()}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => connect.mutate()}>
+                Continue with Google
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void openLicenseWebsite('pricing')}
+              >
+                See plans
+              </Button>
+            </div>
+          )}
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              activate.mutate(key, { onSuccess: () => setKey('') });
+            }}
           >
-            See plans
-          </Button>
-        </form>
+            <Input
+              aria-label="License key"
+              placeholder="Or paste a license key: SR-XXXXX-…"
+              autoComplete="off"
+              spellCheck={false}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              className="min-w-[18rem] flex-1 font-mono"
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              disabled={!key.trim() || activate.isPending}
+            >
+              {activate.isPending ? 'Activating…' : 'Activate'}
+            </Button>
+          </form>
+        </div>
       )}
     </Panel>
   );

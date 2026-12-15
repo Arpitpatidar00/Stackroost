@@ -14,7 +14,7 @@ It integrates six core modules:
 5. **Mac Clean** — storage disk usage breakdown, safe dev cache cleanup, and memory/swap monitor.
 6. **Claude Chats** — Claude Code chat session browser, search, and JSON archive export.
 
-macOS 11+, single window (`main`). Apart from licensing, the network surface is strictly limited to user-added remote servers over `/usr/bin/ssh` using the user's existing `~/.ssh/config` and keys (BatchMode for non-blocking probes; interactive PTY for terminal shells). Zero telemetry, zero third-party tracking. The only other outbound call is the subscription license API (`api.stackroost.dev`).
+macOS 11+, single window (`main`). Apart from licensing, the network surface is strictly limited to user-added remote servers over `/usr/bin/ssh` using the user's existing `~/.ssh/config` and keys (BatchMode for non-blocking probes; interactive PTY for terminal shells). Zero telemetry, zero third-party tracking. The only other outbound call is the license API (`stackroost.dpdns.org/api`).
 
 > **Ignore stack-specific `.claude/rules/*`.** Those files are auto-loaded but describe a
 > _different_ project (Nexus ERP — NestJS, Prisma, MUI, `server/` + `nexus-fe/`, none of which
@@ -122,7 +122,8 @@ and reintroduce the white flash. Closing the window hides to tray (services keep
 - **License gate (`services::license`):** a signed token from stackroost-backend lists what the plan
   unlocks; it's verified offline. `module_gate` rejects commands outside the plan, `settings::read`
   narrows `enabledModules` so background jobs stop too, and `useEnabledModules` hides locked modules.
-  `license_*` commands stay unmapped so activation works while everything is locked. Debug builds
+  "Continue with Google" (`license::connect`) opens the website's `/connect` page and gets a PKCE-bound
+  code back on a one-off 127.0.0.1 listener; the app itself never talks to Google. `license_*` commands stay unmapped so activation works while everything is locked. Debug builds
   with no license run unlocked; `PUBLIC_KEY` must match the backend's signing key.
 - **Module gate (`core::capabilities`):** `lib.rs` wraps the invoke handler with `module_gate`; a command
   whose `command_module()` is switched off is rejected (`forbidden`) before it runs. New command prefixes

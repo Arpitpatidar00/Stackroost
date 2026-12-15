@@ -32,7 +32,7 @@ Adding a module = add it to the app **and** the backend list in the same release
 Tests that cover it: backend `npm run check` (205), app vitest (749) + cargo test (591) +
 `e2e/specs/license/force-update.spec.ts`, web Playwright (70, including 22 admin tests).
 
-## 2. Admin console: what an admin can do (`https://stackroost.dev/admin`)
+## 2. Admin console: what an admin can do (`https://stackroost.dpdns.org/admin`)
 
 | Section       | Actions                                                                                                                                                      | Backend                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
@@ -75,14 +75,14 @@ refunds (Paddle dashboard).
 Hosting and delivery are automated: push `staging` / `main` deploys each repo. One-time
 setup (Cloudflare, Neon, GitHub environments, branches): [DEPLOYMENT.md](DEPLOYMENT.md).
 
-### Backend (`api.stackroost.dev`)
+### Backend (`stackroost.dpdns.org/api`)
 
-- [ ] `NODE_ENV=production`, `API_URL=https://api.stackroost.dev`, `WEBSITE_URL=https://stackroost.dev`,
+- [ ] `NODE_ENV=production`, `API_URL=https://stackroost.dpdns.org/api`, `WEBSITE_URL=https://stackroost.dpdns.org`,
       `TRUST_PROXY_HOPS`, `ADMIN_EMAILS=<founder email>`.
 - [ ] `npx prisma migrate deploy` on the production DB (includes the avatar migration).
 - [ ] API **and** worker running (`dist/server.js`, `dist/worker.js`). Without the worker no licence
       email is sent and scheduled downgrades never apply.
-- [ ] Google OAuth redirect `https://api.stackroost.dev/v1/auth/google/callback`; consent screen published.
+- [ ] Google OAuth redirect `https://stackroost.dpdns.org/api/v1/auth/google/callback`; consent screen published.
 - [ ] Paddle live: webhook → `/v1/webhooks/paddle` (`subscription.*`, `customer.created`,
       `customer.updated`); live client token + API key; website domain approved.
 - [ ] Resend: sending domain verified (SPF/DKIM/DMARC).
@@ -98,9 +98,9 @@ setup (Cloudflare, Neon, GitHub environments, branches): [DEPLOYMENT.md](DEPLOYM
 - [ ] App updates: set `minimumVersion` = the first public version (e.g. `0.2.0`) and
       `latestVersion` = the same.
 
-### Website (`stackroost.dev`)
+### Website (`stackroost.dpdns.org`)
 
-- [ ] `NEXT_PUBLIC_API_URL=https://api.stackroost.dev`, `NEXT_PUBLIC_DOWNLOAD_URL`,
+- [ ] `NEXT_PUBLIC_API_URL=https://stackroost.dpdns.org/api`, `NEXT_PUBLIC_DOWNLOAD_URL`,
       `NEXT_PUBLIC_APP_VERSION` (= app version), company/support values.
 - [ ] `npm run typecheck && npm run build && npm run test:e2e` green; deploy.
 

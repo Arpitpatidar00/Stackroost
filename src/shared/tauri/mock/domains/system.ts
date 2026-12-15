@@ -39,6 +39,25 @@ export const systemHandlers = {
       return state.license;
     },
   },
+  [CMD.LICENSE_CONNECT]: {
+    mutates: true,
+    schema: licenseStatusSchema,
+    handler: (_args, state) => {
+      state.license = {
+        enforced: true,
+        activated: true,
+        plan: 'max',
+        modules: [],
+        features: ['all'],
+        expiresAt: Math.floor(Date.now() / 1000) + 30 * 86_400,
+      };
+      return state.license;
+    },
+  },
+  [CMD.LICENSE_CONNECT_CANCEL]: {
+    mutates: true,
+    handler: () => undefined,
+  },
   [CMD.LICENSE_REFRESH]: {
     mutates: true,
     schema: licenseStatusSchema,
