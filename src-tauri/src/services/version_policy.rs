@@ -8,7 +8,7 @@
 
 use crate::core::error::{AppError, AppResult};
 use crate::core::exec::{run, ExecOpts};
-use crate::services::license::{api_base, app_version, parse_response};
+use crate::services::license::{api_base, app_version, host_of, parse_response};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -88,8 +88,7 @@ fn parse_policy(data: &serde_json::Value, now: i64) -> Policy {
 
 fn fetch(current: &str, now: i64) -> AppResult<Policy> {
     let base_url = api_base();
-    let host = base_url.split("://").nth(1).unwrap_or(&base_url);
-    crate::core::net::check_outbound_allowed(host)?;
+    crate::core::net::check_outbound_allowed(host_of(&base_url))?;
     // `current` is our own semver (digits, dots, [-+.A-Za-z0-9]): safe in a query.
     let url = format!("{base_url}/v1/app/version-policy?platform={PLATFORM}&version={current}");
     let out = run(

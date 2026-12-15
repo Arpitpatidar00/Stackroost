@@ -127,6 +127,8 @@ pub fn run() {
             commands::system::system_set_global_hotkey,
             commands::license::license_status,
             commands::license::license_activate,
+            commands::license::license_connect,
+            commands::license::license_connect_cancel,
             commands::license::license_refresh,
             commands::license::license_deactivate,
             commands::license::license_open_website,

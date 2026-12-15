@@ -24,6 +24,12 @@ export const useActivateLicense = () =>
     ipc(CMD.LICENSE_ACTIVATE, { licenseKey }, licenseStatusSchema),
   );
 
+/** "Continue with Google": pending until the user finishes (or cancels) in the browser. */
+export const useConnectLicense = () =>
+  useLicenseMutation<void>(() => ipc(CMD.LICENSE_CONNECT, undefined, licenseStatusSchema));
+
+export const cancelConnectLicense = () => ipcVoid(CMD.LICENSE_CONNECT_CANCEL);
+
 export const useRefreshLicense = () =>
   useLicenseMutation<void>(() => ipc(CMD.LICENSE_REFRESH, undefined, licenseStatusSchema));
 

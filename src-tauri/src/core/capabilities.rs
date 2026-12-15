@@ -219,6 +219,7 @@ mod tests {
         // Must answer while every module is locked, or nobody could activate.
         assert_eq!(command_module("license_status"), None);
         assert_eq!(command_module("license_activate"), None);
+        assert_eq!(command_module("license_connect"), None);
         assert_eq!(
             command_feature("maclean_deep_scan"),
             Some("maclean.deep_scan")

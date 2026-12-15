@@ -40,6 +40,8 @@ Generated in Phase 0.2 on branch `test/e2e-automation`.
 | `GET_APP_CONTEXT`                 | `get_app_context`                 | yes     | data    | `appContextSchema)`                   | none                                       |
 | `LICENSE_STATUS`                  | `license_status`                  | yes     | data    | `licenseStatusSchema)`                | none                                       |
 | `LICENSE_ACTIVATE`                | `license_activate`                | no      | data    | `licenseStatusSchema)`                | none                                       |
+| `LICENSE_CONNECT`                 | `license_connect`                 | no      | data    | `licenseStatusSchema))`               | none                                       |
+| `LICENSE_CONNECT_CANCEL`          | `license_connect_cancel`          | no      | void    | —                                     | none                                       |
 | `LICENSE_REFRESH`                 | `license_refresh`                 | no      | data    | `licenseStatusSchema))`               | none                                       |
 | `LICENSE_DEACTIVATE`              | `license_deactivate`              | no      | data    | `licenseStatusSchema))`               | none                                       |
 | `LICENSE_OPEN_WEBSITE`            | `license_open_website`            | no      | void    | —                                     | none                                       |
