@@ -8,7 +8,8 @@ pub use crate::models::tray::{TrayServer, TrayService};
 static CACHED_SERVICES: Mutex<Vec<TrayService>> = Mutex::new(Vec::new());
 static CACHED_SERVERS: Mutex<Vec<TrayServer>> = Mutex::new(Vec::new());
 
-fn show_main(app: &AppHandle) {
+/// Reveal and focus the main window (tray "Open Dashboard", Dock reopen).
+pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.set_focus();

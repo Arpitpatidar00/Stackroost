@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Clock } from 'lucide-react';
+import { Clock, Trash2 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/shared/state/hooks';
 import { clearAllSessions } from '@/shared/state/sessionsSlice';
 import { setCardOrder } from '@/shared/state/settingsSlice';
@@ -26,30 +26,31 @@ export const SessionsPage = () => {
   );
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
-        <div>
-          <h1 className="text-lg font-semibold text-fg">Sessions</h1>
-          <p className="text-sm text-fg-muted">How long each service has run</p>
+    <div className="flex h-full flex-col gap-4 overflow-auto pr-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4 text-xs text-fg-muted">
+          <span className="flex items-center gap-1.5">
+            <span className="size-3 rounded-[4px] bg-ember" aria-hidden /> Ran that day
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="size-3 rounded-[4px] bg-list" aria-hidden /> Off
+          </span>
+          <span>Last 14 days, oldest on the left</span>
         </div>
         {hasRuns && (
-          <Button variant="secondary" size="sm" onClick={() => dispatch(clearAllSessions())}>
-            Clear all
+          <Button variant="dangerGhost" size="sm" onClick={() => dispatch(clearAllSessions())}>
+            <Trash2 className="size-4" />
+            Clear history
           </Button>
         )}
-      </header>
+      </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto p-6">
-        <p className="text-xs text-fg-subtle">
-          Run history is recorded while Stackroost is open. The current run&apos;s uptime is read
-          from the live process.
-          {ordered.length > 1 && ' Drag a card to reorder.'}
-        </p>
+      <div className="space-y-3">
         {ordered.length === 0 ? (
           <EmptyState
             icon={<Clock className="h-8 w-8" />}
             title="No services"
-            description="Add a service to start tracking sessions."
+            description="Add a service and its history shows up here."
           />
         ) : (
           ordered.map((s, i) => (
@@ -71,6 +72,10 @@ export const SessionsPage = () => {
           ))
         )}
       </div>
+      <p className="text-xs text-fg-subtle">
+        History is recorded while Stackroost is open and stays on this Mac.
+        {ordered.length > 1 && ' Drag a row to reorder.'}
+      </p>
     </div>
   );
 };

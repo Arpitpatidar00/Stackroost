@@ -42,18 +42,37 @@ impl Rules {
     }
 
     /// Project roots as absolute paths inside `home`; anything else is dropped.
+    /// Auto-detects common developer roots (D5: ~/Desktop, ~/Developer, ~/Projects, ~/Code, ~/workspace, ~/src)
+    /// if they exist on disk.
     pub fn roots(&self, home: &Path) -> Vec<PathBuf> {
-        self.project_roots
-            .iter()
-            .filter_map(|r| {
-                let p = match r.strip_prefix("~/") {
-                    Some(rest) => home.join(rest),
-                    None if r == "~" => home.to_path_buf(),
-                    None => PathBuf::from(r),
-                };
-                (p.starts_with(home) && !r.split('/').any(|s| s == "..")).then_some(p)
-            })
-            .collect()
+        let mut out = Vec::new();
+        for r in &self.project_roots {
+            let p = match r.strip_prefix("~/") {
+                Some(rest) => home.join(rest),
+                None if r == "~" => home.to_path_buf(),
+                None => PathBuf::from(r),
+            };
+            if p.starts_with(home) && !r.split('/').any(|s| s == "..") && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        // D5: auto-detect candidate developer roots that exist on this Mac
+        const CANDIDATES: &[&str] = &[
+            "Desktop",
+            "Developer",
+            "Projects",
+            "Code",
+            "workspace",
+            "Workspace",
+            "src",
+        ];
+        for sub in CANDIDATES {
+            let cand = home.join(sub);
+            if cand.is_dir() && !out.contains(&cand) {
+                out.push(cand);
+            }
+        }
+        out
     }
 }
 

@@ -34,3 +34,45 @@ export function swapState(m: MemoryReport): SwapState {
   if ((m.swapoutBytesPerSec ?? 0) >= 16_384) return 'active';
   return m.swapUsedBytes > 0 ? 'leftover' : 'none';
 }
+
+/** The one-line answer at the top of Memory, in plain words. */
+export function memoryHeadline(m: MemoryReport): {
+  title: string;
+  detail: string;
+  tone: 'ok' | 'warn' | 'danger' | 'neutral';
+} {
+  const top = [...m.topApps].sort((a, b) => b.bytes - a.bytes)[0];
+  const hint = top ? `${top.name} is using the most. Quitting apps you don't need helps.` : '';
+  switch (m.pressure) {
+    case 'critical':
+      return {
+        title: 'Your Mac is out of memory',
+        detail: hint || 'Quit an app you are not using.',
+        tone: 'danger',
+      };
+    case 'warning':
+      return {
+        title: 'Your Mac is short on memory',
+        detail: hint || 'Quit an app you are not using.',
+        tone: 'warn',
+      };
+    case 'unknown':
+      return {
+        title: 'Memory use right now',
+        detail: "macOS didn't say how much pressure it is under.",
+        tone: 'neutral',
+      };
+    default:
+      return swapState(m) === 'active'
+        ? {
+            title: 'Your Mac is borrowing disk space as extra memory',
+            detail: `That can feel slow. ${hint}`.trim(),
+            tone: 'warn',
+          }
+        : {
+            title: 'Your Mac has enough memory',
+            detail: 'Apps have what they need right now.',
+            tone: 'ok',
+          };
+  }
+}

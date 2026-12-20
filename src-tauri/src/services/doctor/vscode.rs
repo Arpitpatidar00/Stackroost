@@ -36,66 +36,11 @@ pub const DB_BLOAT: Probe = Probe {
     run: run_db_bloat,
 };
 
-// --- orphan workspaceStorage ----------------------------------------------------
-
-struct OrphanScan {
-    dirs: Vec<PathBuf>,
-    bytes: u64,
-}
-
-/// workspace.json → the folder this cache belongs to. Only plain local
-/// `file://` single-folder workspaces qualify — multi-root and remote entries
-/// are skipped (fail-safe: can't cheaply verify → never flag).
-fn folder_from_workspace_json(raw: &str) -> Option<PathBuf> {
-    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let uri = v.get("folder")?.as_str()?;
-    let path = uri.strip_prefix("file://")?;
-    Some(PathBuf::from(percent_decode(path)))
-}
-
-/// Just enough percent-decoding for file:// URIs (%20 etc.).
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(b);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn scan_orphans() -> Option<OrphanScan> {
-    let root = paths::vscode_workspace_storage()?;
-    let mut dirs = Vec::new();
-    let mut bytes = 0u64;
-    for entry in fs::read_dir(root).ok()?.filter_map(Result::ok) {
-        let dir = entry.path();
-        if !dir.is_dir() {
-            continue;
-        }
-        let Ok(raw) = fs::read_to_string(dir.join("workspace.json")) else {
-            continue; // no workspace.json → not a plain workspace cache, skip
-        };
-        let Some(folder) = folder_from_workspace_json(&raw) else {
-            continue;
-        };
-        // External volumes may just be unplugged — never treat as orphaned.
-        if folder.starts_with("/Volumes") || folder.exists() {
-            continue;
-        }
-        bytes += dir_size(&dir);
-        dirs.push(dir);
-    }
-    Some(OrphanScan { dirs, bytes })
-}
+use crate::services::storage_engines::vscode as engine;
+pub use engine::{
+    all_state_dbs, db_reclaimable, dir_size, fmt_mb, folder_from_workspace_json, percent_decode,
+    scan_orphans, OrphanScan,
+};
 
 fn run_orphans() -> Vec<Finding> {
     let Some(scan) = scan_orphans() else {
@@ -149,42 +94,6 @@ fn classify_bloat(reclaimable: u64) -> Option<Severity> {
     }
 }
 
-/// Free-page bytes a VACUUM would reclaim. Read-only open; None = unreadable
-/// or not a SQLite db (fail-safe: skip, never guess).
-fn db_reclaimable(db: &Path) -> Option<u64> {
-    let conn = rusqlite::Connection::open_with_flags(
-        db,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    let page_size: u64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).ok()?;
-    let freelist: u64 = conn
-        .query_row("PRAGMA freelist_count", [], |r| r.get(0))
-        .ok()?;
-    Some(freelist * page_size)
-}
-
-/// Every state.vscdb we know about: each workspace's + the global one.
-fn all_state_dbs() -> Vec<PathBuf> {
-    let mut dbs = Vec::new();
-    if let Some(root) = paths::vscode_workspace_storage() {
-        if let Ok(rd) = fs::read_dir(root) {
-            for entry in rd.filter_map(Result::ok) {
-                let db = entry.path().join("state.vscdb");
-                if db.is_file() {
-                    dbs.push(db);
-                }
-            }
-        }
-    }
-    if let Some(global) = paths::vscode_global_state_db() {
-        if global.is_file() {
-            dbs.push(global);
-        }
-    }
-    dbs
-}
-
 fn run_db_bloat() -> Vec<Finding> {
     let mut total_reclaimable = 0u64;
     let mut bloated = 0usize;
@@ -232,27 +141,15 @@ fn run_db_bloat() -> Vec<Finding> {
 /// Fix: delete orphan workspaceStorage dirs. Re-scans at fix time (never
 /// trusts a stale finding), refuses paths outside workspaceStorage, journaled.
 pub fn cleanup_orphans() -> AppResult<String> {
-    let root = paths::vscode_workspace_storage()
-        .ok_or_else(|| AppError::NotFound("VSCode not found".into()))?;
-    let scan = scan_orphans().ok_or_else(|| AppError::NotFound("VSCode not found".into()))?;
-    let (mut removed, mut failed) = (0usize, 0usize);
-    for dir in &scan.dirs {
-        // Defense in depth: only ever delete direct children of workspaceStorage.
-        if dir.parent() != Some(root.as_path()) || fs::remove_dir_all(dir).is_err() {
-            failed += 1;
-        } else {
-            removed += 1;
-        }
-    }
+    let (removed, failed, bytes) = engine::cleanup_orphans()?;
     super::claude::journal(&format!(
-        r#"{{"tsEpoch":{},"action":"vscodeCleanupOrphans","removed":{removed},"failed":{failed},"bytes":{}}}"#,
-        super::claude::now_epoch(),
-        scan.bytes
+        r#"{{"tsEpoch":{},"action":"vscodeCleanupOrphans","removed":{removed},"failed":{failed},"bytes":{bytes}}}"#,
+        super::claude::now_epoch()
     ));
     Ok(format!(
         "Removed {removed} orphan cache{} · freed {}{}",
         if removed == 1 { "" } else { "s" },
-        fmt_mb(scan.bytes),
+        fmt_mb(bytes),
         if failed > 0 {
             format!(" ({failed} failed)")
         } else {
@@ -340,10 +237,17 @@ fn parse_vscode_pids(ps_out: &str) -> Vec<String> {
 
 fn signal_pids(sig: &str, pids: &[String]) {
     if !pids.is_empty() {
-        let _ = std::process::Command::new("kill")
-            .arg(sig)
-            .args(pids)
-            .status();
+        let mut args = vec![sig.to_string()];
+        args.extend(pids.iter().cloned());
+        if let Err(err) = crate::core::exec::run(
+            "/bin/kill",
+            &args,
+            crate::core::exec::ExecOpts::default()
+                .with_timeout(Duration::from_secs(5))
+                .no_check_exit(),
+        ) {
+            eprintln!("vscode kill {sig}: {err}");
+        }
     }
 }
 
@@ -805,31 +709,6 @@ fn parse_session_cache(raw: &str) -> Option<SessionCache> {
         titles,
         bytes: raw.len() as u64,
     })
-}
-
-// --- helpers -------------------------------------------------------------------------
-
-fn dir_size(dir: &Path) -> u64 {
-    let Ok(rd) = fs::read_dir(dir) else { return 0 };
-    rd.filter_map(Result::ok)
-        .map(|e| {
-            let p = e.path();
-            if p.is_dir() {
-                dir_size(&p)
-            } else {
-                p.metadata().map(|m| m.len()).unwrap_or(0)
-            }
-        })
-        .sum()
-}
-
-pub(crate) fn fmt_mb(bytes: u64) -> String {
-    let mb = bytes as f64 / (1024.0 * 1024.0);
-    if mb >= 1024.0 {
-        format!("{:.1} GB", mb / 1024.0)
-    } else {
-        format!("{mb:.0} MB")
-    }
 }
 
 #[cfg(test)]

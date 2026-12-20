@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ipc, ipcVoid, CMD } from '@/shared/tauri';
 import { macleanKeys } from './keys';
@@ -78,5 +79,72 @@ export function useReveal() {
   return useMutation({
     mutationFn: (path: string) => ipcVoid(CMD.MACLEAN_REVEAL, { path }),
     meta: { quiet: true },
+  });
+}
+
+export function useOpenFullDiskAccess() {
+  return useMutation({
+    mutationFn: () => ipcVoid(CMD.MACLEAN_OPEN_FULL_DISK_ACCESS),
+    meta: { quiet: true },
+  });
+}
+
+export function useOpenUsersAndGroups() {
+  return useMutation({
+    mutationFn: () => ipcVoid(CMD.MACLEAN_OPEN_USERS_AND_GROUPS),
+    meta: { quiet: true },
+  });
+}
+
+export function useThinSnapshots() {
+  return useMutation({
+    mutationFn: () => ipc(CMD.MACLEAN_THIN_SNAPSHOTS, undefined, z.string()),
+  });
+}
+
+export function useDeleteSnapshot() {
+  return useMutation({
+    mutationFn: (date: string) => ipc(CMD.MACLEAN_DELETE_SNAPSHOT, { date }, z.string()),
+  });
+}
+
+export function useDeletePath() {
+  return useMutation({
+    mutationFn: (path: string) => ipc(CMD.MACLEAN_DELETE_PATH, { path }, z.string()),
+  });
+}
+
+export function useEmptyTrash() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => ipc(CMD.MACLEAN_EMPTY_TRASH, undefined, z.string()),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: macleanKeys.report() });
+      void qc.invalidateQueries({ queryKey: macleanKeys.indexSummary() });
+    },
+  });
+}
+
+export function useOpenSoftwareUpdate() {
+  return useMutation({
+    mutationFn: () => ipcVoid(CMD.MACLEAN_OPEN_SOFTWARE_UPDATE),
+    meta: { quiet: true },
+  });
+}
+
+export function useOpenApp() {
+  return useMutation({
+    mutationFn: (name: string) => ipcVoid(CMD.MACLEAN_OPEN_APP, { name }),
+    meta: { quiet: true },
+  });
+}
+
+export function useQuitApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => ipc(CMD.MACLEAN_QUIT_APP, { name }, z.boolean()),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: macleanKeys.report() });
+    },
   });
 }

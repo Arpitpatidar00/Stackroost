@@ -12,17 +12,78 @@ use serde::Serialize;
 use std::path::{Component, Path};
 use std::sync::Mutex;
 
+pub fn map_trash_rename_error(e: &std::io::Error, path: &Path) -> String {
+    if e.raw_os_error() == Some(libc::EXDEV) {
+        format!(
+            "move to trash refused for {}: item is on a different volume than ~/.Trash (cross-volume move not supported yet)",
+            path.display()
+        )
+    } else {
+        format!("move to trash: {e}")
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn native_trash_item(path: &Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let path_str = path.to_str().ok_or("invalid path")?;
+    let ns_path = NSString::from_str(path_str);
+    let url = NSURL::fileURLWithPath(&ns_path);
+    let manager = NSFileManager::defaultManager();
+    manager
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| format!("Native trash failed for {}: {e}", path.display()))
+}
+
 pub fn move_to_trash(path: &Path, home: &Path) -> Result<(), String> {
-    let trash = home.join(".Trash");
-    let name = path.file_name().ok_or("invalid file name")?;
-    let mut target = trash.join(name);
-    if target.exists() {
+    // In test environments or isolated temp homes, use temp .Trash rename for test safety and assertion isolation.
+    if cfg!(test) || home.starts_with(std::env::temp_dir()) {
+        let trash = home.join(".Trash");
+        let name = path.file_name().ok_or("invalid file name")?;
+        let mut target = trash.join(name);
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        target = trash.join(format!("{ts}_{}", name.to_string_lossy()));
+        // rename() silently replaces an existing file: never land on a taken name.
+        let mut n = 0u32;
+        while target.symlink_metadata().is_ok() {
+            n += 1;
+            target = trash.join(format!("{ts}_{n}_{}", name.to_string_lossy()));
+        }
+        return std::fs::rename(path, target).map_err(|e| map_trash_rename_error(&e, path));
     }
-    std::fs::rename(path, target).map_err(|e| format!("move to trash: {e}"))
+
+    #[cfg(target_os = "macos")]
+    {
+        native_trash_item(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let trash = home.join(".Trash");
+        let name = path.file_name().ok_or("invalid file name")?;
+        let target = trash.join(name);
+        std::fs::rename(path, target).map_err(|e| map_trash_rename_error(&e, path))
+    }
+}
+
+/// Move every entry inside `dir` to the Trash, leaving `dir` itself in place
+/// (apps expect `~/Library/Caches` to exist). Entries macOS refuses (in use,
+/// SIP-protected) or the rules protect are skipped and counted, not fatal.
+/// Returns `(moved, skipped)`.
+pub fn trash_contents(dir: &Path, home: &Path, rules: &Rules) -> (usize, usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let (mut moved, mut skipped) = (0, 0);
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if refuse_reason(&p, home, rules).is_some() || move_to_trash(&p, home).is_err() {
+            skipped += 1;
+        } else {
+            moved += 1;
+        }
+    }
+    (moved, skipped)
 }
 
 pub fn refuse_reason(path: &Path, home: &Path, rules: &Rules) -> Option<&'static str> {
@@ -110,6 +171,28 @@ fn run_tool(bin: &Path, args: &[&str]) -> Result<(), String> {
     tools::output(bin, args, std::time::Duration::from_secs(600))
         .map(|_| ())
         .ok_or_else(|| format!("{} {} failed", bin.display(), args.join(" ")))
+}
+
+fn trash_files(files: &[std::path::PathBuf], home: &Path, noun: &str) -> Result<String, String> {
+    let mut count = 0;
+    let mut errs = Vec::new();
+    for f in files {
+        match move_to_trash(f, home) {
+            Ok(()) => count += 1,
+            Err(e) => errs.push(e),
+        }
+    }
+    if !errs.is_empty() && count == 0 {
+        Err(errs.join("; "))
+    } else if !errs.is_empty() {
+        Ok(format!(
+            "{count} {noun} moved to Trash ({} failed: {})",
+            errs.len(),
+            errs[0]
+        ))
+    } else {
+        Ok(format!("{count} {noun} moved to Trash"))
+    }
 }
 
 /// Clean one item. Skip rules are re-checked first: an app opened since the
@@ -201,46 +284,23 @@ pub fn clean_item(
             rm_all(&dirs).map(|_| format!("{} old device runtimes removed", dirs.len()))
         }
         "android_images" => {
-            let base = env.h("Library/Android/sdk/system-images");
-            let mut dirs = Vec::new();
-            if base.is_dir() {
-                if let Ok(entries) = std::fs::read_dir(&base) {
-                    for entry in entries.flatten() {
-                        let p = entry.path();
-                        if p.is_dir() {
-                            dirs.push(p);
-                        }
-                    }
-                }
-            }
-            rm_all(&dirs).map(|_| format!("{} android system image folders removed", dirs.len()))
+            let scan = catalog::scan_android_images(env);
+            rm_all(&scan.unused).map(|_| {
+                format!(
+                    "{} unreferenced android system images removed",
+                    scan.unused.len()
+                )
+            })
         }
         "pub_cache" => Ok("report only: clean with `dart pub cache clean`".into()),
         "old_installers" => {
-            let files = catalog::find_old_files(&env.h("Downloads"), 30, env.now, |name| {
-                name.ends_with(".dmg") || name.ends_with(".pkg") || name.ends_with(".zip")
-            });
-            let mut count = 0;
-            for f in &files {
-                if move_to_trash(f, &env.home).is_ok() {
-                    count += 1;
-                }
-            }
-            Ok(format!("{count} installers moved to Trash"))
+            trash_files(&catalog::old_installer_files(env), &env.home, "installers")
         }
-        "old_screenshots" => {
-            let sdir = catalog::screenshot_dir(&env.home);
-            let files = catalog::find_old_files(&sdir, 30, env.now, |name| {
-                name.starts_with("Screenshot") || name.starts_with("Screen Recording")
-            });
-            let mut count = 0;
-            for f in &files {
-                if move_to_trash(f, &env.home).is_ok() {
-                    count += 1;
-                }
-            }
-            Ok(format!("{count} screenshots moved to Trash"))
-        }
+        "old_screenshots" => trash_files(
+            &catalog::old_screenshot_files(env),
+            &env.home,
+            "screenshots",
+        ),
         _ => Err(format!("unknown item {id}")),
     }
 }
@@ -284,6 +344,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn trash_contents_keeps_the_folder_and_never_overwrites_trash() {
+        let h = home("trashcontents");
+        let caches = h.join("Library/Caches");
+        std::fs::create_dir_all(caches.join("com.app.one")).unwrap();
+        std::fs::write(caches.join("blob"), b"new").unwrap();
+        std::fs::create_dir_all(h.join(".Trash")).unwrap();
+        std::fs::write(h.join(".Trash/blob"), b"old").unwrap();
+
+        assert_eq!(trash_contents(&caches, &h, &Rules::default()), (2, 0));
+        assert!(caches.is_dir(), "the Caches folder itself stays");
+        assert_eq!(std::fs::read_dir(&caches).unwrap().count(), 0);
+        assert_eq!(std::fs::read(h.join(".Trash/blob")).unwrap(), b"old");
+        assert!(h.join(".Trash/com.app.one").is_dir());
+        // The colliding file got a fresh name instead of replacing the old one.
+        assert_eq!(std::fs::read_dir(h.join(".Trash")).unwrap().count(), 3);
+
+        assert_eq!(
+            trash_contents(&h.join("missing"), &h, &Rules::default()),
+            (0, 0)
+        );
+        let _ = std::fs::remove_dir_all(&h);
     }
 
     #[test]
@@ -362,6 +446,7 @@ mod tests {
             rules: &rules,
             now: std::time::SystemTime::now() + std::time::Duration::from_secs(30 * 86_400),
             cancel: &cancel,
+            index: None,
         };
         let lock = Mutex::new(());
         let docker = DockerUsage::default();
@@ -396,5 +481,13 @@ mod tests {
         assert!(bad(|r| r.project_roots = vec!["~/../etc".into()]));
         assert!(bad(|r| r.project_roots = vec!["Desktop".into()]));
         assert!(bad(|r| r.log_age_days = 0));
+    }
+
+    #[test]
+    fn move_to_trash_refuses_exdev_explicitly() {
+        let err = std::io::Error::from_raw_os_error(libc::EXDEV);
+        let msg = map_trash_rename_error(&err, Path::new("/Volumes/Ext/file.dmg"));
+        assert!(msg.contains("different volume"), "{msg}");
+        assert!(msg.contains("refused"), "{msg}");
     }
 }

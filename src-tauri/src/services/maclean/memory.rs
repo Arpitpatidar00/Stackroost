@@ -3,11 +3,11 @@
 // apps holding the most memory. Read-only, and cheap enough to poll every few
 // seconds (a handful of sysctls, one vm_stat, one ps).
 
+use crate::core::exec::{self, ExecOpts};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VmStat {
@@ -220,19 +220,37 @@ impl Sampler {
     }
 }
 
-fn sysctl(name: &str) -> Option<String> {
-    let o = Command::new("/usr/sbin/sysctl")
-        .args(["-n", name])
-        .output()
-        .ok()?;
-    o.status
-        .success()
-        .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+pub fn sysctl(name: &str) -> Option<String> {
+    let o = exec::run(
+        "/usr/sbin/sysctl",
+        &["-n", name],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .no_check_exit(),
+    )
+    .ok()?;
+    o.status.success().then(|| o.stdout_str.trim().to_string())
+}
+
+pub fn swap_used_bytes() -> u64 {
+    sysctl("vm.swapusage")
+        .and_then(|s| parse_swapusage(&s))
+        .map_or(0, |(_, u)| u)
 }
 
 pub fn sample(sampler: &Sampler, now_epoch: u64) -> Option<MemoryReport> {
-    let vm = Command::new("/usr/bin/vm_stat").output().ok()?;
-    let vm = parse_vm_stat(&String::from_utf8_lossy(&vm.stdout))?;
+    let vm = exec::run(
+        "/usr/bin/vm_stat",
+        &[] as &[&str],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .no_check_exit(),
+    )
+    .ok()?;
+    if !vm.status.success() {
+        return None;
+    }
+    let vm = parse_vm_stat(&vm.stdout_str)?;
     let total: u64 = sysctl("hw.memsize")?.parse().ok()?;
     let (swap_total, swap_used) = sysctl("vm.swapusage")
         .and_then(|s| parse_swapusage(&s))
@@ -240,11 +258,16 @@ pub fn sample(sampler: &Sampler, now_epoch: u64) -> Option<MemoryReport> {
     let uptime = sysctl("kern.boottime")
         .and_then(|s| parse_boottime(&s))
         .map_or(0, |b| now_epoch.saturating_sub(b));
-    let ps = Command::new("/bin/ps")
-        .args(["-axo", "pid=,rss=,comm="])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+    let ps = exec::run(
+        "/bin/ps",
+        &["-axo", "pid=,rss=,comm="],
+        ExecOpts::default()
+            .with_timeout(Duration::from_secs(5))
+            .with_max_out(4 * 1024 * 1024)
+            .no_check_exit(),
+    )
+    .map(|o| o.stdout_str)
+    .unwrap_or_default();
     Some(MemoryReport {
         sampled_at_ms: now_epoch * 1000,
         composition: composition(&vm, total),

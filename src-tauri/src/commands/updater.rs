@@ -4,8 +4,9 @@
 
 use crate::core::error::{AppError, AppResult};
 use crate::core::mutation::{mutation, BlastRadius, MutationSpec};
+use crate::services::version_policy::{self, VersionStatus};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
 /// Canonical GitHub repository source for Stackroost releases
@@ -92,6 +93,27 @@ pub async fn app_install_update(app: AppHandle) -> AppResult<()> {
             Err(AppError::Io(format!("update install failed: {e}")))
         }
     }
+}
+
+/// Forced-update policy. `live: false` answers from the cache only (instant,
+/// no network: used at launch); `live: true` asks the backend and refreshes the
+/// cache. Unmapped in `core::capabilities` (`app_*`): it must answer while
+/// every module is locked.
+#[tauri::command]
+pub async fn app_version_policy(app: AppHandle, live: bool) -> AppResult<VersionStatus> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Io(format!("app data dir: {e}")))?;
+    let path = version_policy::store_path(dir);
+    crate::commands::blocking(move || {
+        Ok(if live {
+            version_policy::check(&path)
+        } else {
+            version_policy::cached(&path)
+        })
+    })
+    .await
 }
 
 #[cfg(test)]

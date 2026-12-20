@@ -1,6 +1,7 @@
-// Duplicate file scanner for Mac Clean (P9.5).
-// Scans Downloads, Desktop, and Documents for files >= 1 MB.
+// Duplicate file scanner for Mac Clean (P9.5 / Phase 7).
+// Scans Downloads, Desktop, Documents, or user-selected folders for files >= 1 MB.
 // Uses size grouping -> 64 KB partial BLAKE3 hash -> full BLAKE3 hash.
+// Skips hardlinks and identifies APFS clones via extent matching (fcntl F_LOG2PHYS_EXT).
 // Interactive review: user chooses which copies to send to .Trash.
 
 use crate::services::maclean::clean::move_to_trash;
@@ -8,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 const MIN_SIZE_BYTES: u64 = 1_000_000; // 1 MB
@@ -19,6 +21,10 @@ pub struct DuplicateFile {
     pub path: String,
     pub size_bytes: u64,
     pub modified_at: u64,
+    #[serde(default)]
+    pub is_hardlink: bool,
+    #[serde(default)]
+    pub is_clone: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +33,8 @@ pub struct DuplicateGroup {
     pub hash: String,
     pub size_bytes: u64,
     pub files: Vec<DuplicateFile>,
+    #[serde(default)]
+    pub reclaimable_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,8 +53,40 @@ pub fn default_scan_directories(home: &Path) -> Vec<PathBuf> {
     ]
 }
 
+#[cfg(target_os = "macos")]
+pub fn file_physical_extent(path: &Path) -> Option<i64> {
+    use std::os::unix::io::AsRawFd;
+    let file = fs::File::open(path).ok()?;
+    #[repr(C, packed(4))]
+    #[derive(Copy, Clone)]
+    struct Log2Phys {
+        flags: u32,
+        contig_bytes: i64,
+        dev_offset: i64,
+    }
+    let mut l2p = Log2Phys {
+        flags: 0,
+        contig_bytes: 4096,
+        dev_offset: 0,
+    };
+    // 65 is F_LOG2PHYS_EXT on macOS
+    let res = unsafe { libc::fcntl(file.as_raw_fd(), 65, &mut l2p) };
+    let dev_offset = l2p.dev_offset;
+    if res == 0 && dev_offset > 0 {
+        Some(dev_offset)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn file_physical_extent(_path: &Path) -> Option<i64> {
+    None
+}
+
 pub fn scan_duplicates(dirs: &[PathBuf]) -> DuplicateReport {
-    let mut candidates: Vec<(PathBuf, u64, u64)> = Vec::new();
+    // (path, size, mtime, dev, ino)
+    let mut candidates: Vec<(PathBuf, u64, u64, u64, u64)> = Vec::new();
 
     for dir in dirs {
         if !dir.exists() {
@@ -58,25 +98,27 @@ pub fn scan_duplicates(dirs: &[PathBuf]) -> DuplicateReport {
     let scanned_files_count = candidates.len();
 
     // 1. Group by exact file size
-    let mut by_size: HashMap<u64, Vec<(PathBuf, u64)>> = HashMap::new();
-    for (p, size, mtime) in candidates {
-        by_size.entry(size).or_default().push((p, mtime));
+    let mut by_size: HashMap<u64, Vec<(PathBuf, u64, u64, u64)>> = HashMap::new();
+    for (p, size, mtime, dev, ino) in candidates {
+        by_size.entry(size).or_default().push((p, mtime, dev, ino));
     }
 
     type PartialKey = (u64, [u8; 32]);
-    type FileEntry = (PathBuf, u64);
+    type FileEntry = (PathBuf, u64, u64, u64);
     // 2. Partial 64 KB hash for candidates with same size
     let mut by_partial_hash: HashMap<PartialKey, Vec<FileEntry>> = HashMap::new();
     for (&size, files) in &by_size {
         if files.len() < 2 {
             continue;
         }
-        for (path, mtime) in files {
+        for (path, mtime, dev, ino) in files {
             if let Some(hash) = hash_partial(path) {
-                by_partial_hash
-                    .entry((size, hash))
-                    .or_default()
-                    .push((path.clone(), *mtime));
+                by_partial_hash.entry((size, hash)).or_default().push((
+                    path.clone(),
+                    *mtime,
+                    *dev,
+                    *ino,
+                ));
             }
         }
     }
@@ -88,26 +130,62 @@ pub fn scan_duplicates(dirs: &[PathBuf]) -> DuplicateReport {
             continue;
         }
 
-        let mut by_full_hash: HashMap<String, Vec<DuplicateFile>> = HashMap::new();
-        for (path, mtime) in files {
+        let mut by_full_hash: HashMap<String, Vec<(PathBuf, u64, u64, u64)>> = HashMap::new();
+        for (path, mtime, dev, ino) in files {
             if let Some(full_hash) = hash_full(&path) {
                 by_full_hash
                     .entry(full_hash)
                     .or_default()
-                    .push(DuplicateFile {
-                        path: path.to_string_lossy().to_string(),
-                        size_bytes: size,
-                        modified_at: mtime,
-                    });
+                    .push((path, mtime, dev, ino));
             }
         }
 
         for (hash, dup_files) in by_full_hash {
             if dup_files.len() >= 2 {
+                let mut classified = Vec::new();
+                let mut reclaimable = 0u64;
+
+                let (first_path, first_mtime, first_dev, first_ino) = &dup_files[0];
+                let first_extent = file_physical_extent(first_path);
+
+                classified.push(DuplicateFile {
+                    path: first_path.to_string_lossy().to_string(),
+                    size_bytes: size,
+                    modified_at: *first_mtime,
+                    is_hardlink: false,
+                    is_clone: false,
+                });
+
+                for (p, mtime, dev, ino) in &dup_files[1..] {
+                    let is_hardlink = *dev == *first_dev && *ino == *first_ino;
+                    let is_clone = if !is_hardlink {
+                        if let (Some(fe), Some(e)) = (first_extent, file_physical_extent(p)) {
+                            fe == e
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
+
+                    if !is_hardlink && !is_clone {
+                        reclaimable += size;
+                    }
+
+                    classified.push(DuplicateFile {
+                        path: p.to_string_lossy().to_string(),
+                        size_bytes: size,
+                        modified_at: *mtime,
+                        is_hardlink,
+                        is_clone,
+                    });
+                }
+
                 groups.push(DuplicateGroup {
                     hash,
                     size_bytes: size,
-                    files: dup_files,
+                    files: classified,
+                    reclaimable_bytes: reclaimable,
                 });
             }
         }
@@ -116,10 +194,7 @@ pub fn scan_duplicates(dirs: &[PathBuf]) -> DuplicateReport {
     // Sort groups descending by size
     groups.sort_by_key(|g| -(g.size_bytes as i64));
 
-    let total_reclaimable_bytes = groups
-        .iter()
-        .map(|g| (g.files.len() as u64 - 1) * g.size_bytes)
-        .sum();
+    let total_reclaimable_bytes = groups.iter().map(|g| g.reclaimable_bytes).sum();
 
     DuplicateReport {
         groups,
@@ -128,7 +203,7 @@ pub fn scan_duplicates(dirs: &[PathBuf]) -> DuplicateReport {
     }
 }
 
-fn walk_files(dir: &Path, list: &mut Vec<(PathBuf, u64, u64)>, depth: usize) {
+fn walk_files(dir: &Path, list: &mut Vec<(PathBuf, u64, u64, u64, u64)>, depth: usize) {
     if depth > 8 {
         return;
     }
@@ -152,7 +227,9 @@ fn walk_files(dir: &Path, list: &mut Vec<(PathBuf, u64, u64)>, depth: usize) {
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_secs());
-            list.push((p, meta.len(), mtime));
+            let dev = meta.dev();
+            let ino = meta.ino();
+            list.push((p, meta.len(), mtime, dev, ino));
         }
     }
 }
@@ -182,20 +259,39 @@ fn hash_full(path: &Path) -> Option<String> {
 pub fn delete_duplicates(home: &Path, paths: &[String]) -> Result<u64, String> {
     let mut freed = 0;
     for path_str in paths {
-        let path = PathBuf::from(path_str);
+        let path = Path::new(path_str);
         if !path.exists() {
             continue;
         }
-        let size = fs::metadata(&path).map_or(0, |m| m.len());
-        move_to_trash(&path, home)?;
+        let size = fs::metadata(path).map_or(0, |m| m.len());
+        move_to_trash(path, home)?;
         freed += size;
     }
     Ok(freed)
 }
 
-/// Pure: may these paths be trashed, given the scan that produced them? Every
-/// path must come from `report`, and each group must keep at least one copy —
-/// selecting all copies used to trash the file entirely.
+pub fn delete_selected_duplicates(
+    report: &DuplicateReport,
+    paths_to_delete: &[String],
+    home: &Path,
+) -> Result<u64, String> {
+    check_deletion(report, paths_to_delete)?;
+
+    let mut freed_bytes = 0u64;
+    for path_str in paths_to_delete {
+        let path = Path::new(path_str);
+        if !path.exists() {
+            continue;
+        }
+
+        let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        move_to_trash(path, home)?;
+        freed_bytes += size;
+    }
+
+    Ok(freed_bytes)
+}
+
 pub fn check_deletion(report: &DuplicateReport, paths: &[String]) -> Result<(), String> {
     if paths.is_empty() {
         return Err("Nothing selected.".into());
@@ -224,8 +320,6 @@ pub fn check_deletion(report: &DuplicateReport, paths: &[String]) -> Result<(), 
     Ok(())
 }
 
-/// Drop trashed paths from the stored scan so a second delete can't target
-/// them, and drop groups that are no longer duplicates.
 pub fn forget_paths(report: &mut DuplicateReport, paths: &[String]) {
     for g in &mut report.groups {
         g.files.retain(|f| !paths.contains(&f.path));
@@ -235,6 +329,8 @@ pub fn forget_paths(report: &mut DuplicateReport, paths: &[String]) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     fn report_of(groups: &[&[&str]]) -> DuplicateReport {
         DuplicateReport {
             groups: groups
@@ -248,8 +344,11 @@ mod tests {
                             path: (*p).into(),
                             size_bytes: 1,
                             modified_at: 0,
+                            is_hardlink: false,
+                            is_clone: false,
                         })
                         .collect(),
+                    reclaimable_bytes: (files.len().saturating_sub(1)) as u64,
                 })
                 .collect(),
             total_reclaimable_bytes: 0,
@@ -274,11 +373,13 @@ mod tests {
         assert_eq!(r.groups[0].files.len(), 2);
     }
 
-    use super::*;
-
     #[test]
     fn test_duplicate_detection() {
-        let tmp = std::env::temp_dir().join(format!("test_dups_{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!(
+            "test_dups_det_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
@@ -295,6 +396,34 @@ mod tests {
         assert_eq!(report.groups.len(), 1);
         assert_eq!(report.groups[0].files.len(), 2);
         assert_eq!(report.total_reclaimable_bytes, 1_200_000);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_hardlink_detection_in_duplicates() {
+        let tmp = std::env::temp_dir().join(format!(
+            "test_dups_hl_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let content = vec![0x77u8; 1_200_000];
+        let file_a = tmp.join("orig.bin");
+        let file_h = tmp.join("hardlinked.bin");
+
+        fs::write(&file_a, &content).unwrap();
+        fs::hard_link(&file_a, &file_h).unwrap();
+
+        let report = scan_duplicates(std::slice::from_ref(&tmp));
+        assert_eq!(report.groups.len(), 1);
+        assert_eq!(report.groups[0].files.len(), 2);
+        // The second file is marked as hardlink
+        assert!(report.groups[0].files[1].is_hardlink);
+        // Because it is a hardlink, deleting it frees 0 B (blocks are shared)
+        assert_eq!(report.groups[0].reclaimable_bytes, 0);
 
         let _ = fs::remove_dir_all(&tmp);
     }

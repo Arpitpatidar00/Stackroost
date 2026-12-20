@@ -19,6 +19,7 @@ import { olderThan } from './helpers';
 import { useExportMarkdown, useProjectUsage } from '../../api/useArchiverUpgrades';
 import { ContextAnalysisModal } from '../ContextAnalysisModal';
 import type { ProjectDetailProps } from './ProjectDetail.types';
+import { useNow } from '@/shared/lib/useNow';
 
 /** Age filter for the live list — the Archive… action archives what's shown. */
 const FILTERS = [
@@ -56,8 +57,9 @@ export const ProjectDetail = ({ row }: ProjectDetailProps) => {
   const [selLive, setSelLive] = useState<Set<string>>(new Set());
   const [selArch, setSelArch] = useState<Set<string>>(new Set());
 
+  const now = useNow();
   const liveChats = liveQuery.data ?? [];
-  const shownLive = olderThan(liveChats, filter === 'all' ? 0 : Number(filter), Date.now() / 1000);
+  const shownLive = olderThan(liveChats, filter === 'all' ? 0 : Number(filter), now / 1000);
   const archChats = row.archived?.chats ?? [];
   const busy =
     archiveFiles.isPending ||
@@ -424,7 +426,7 @@ const Stat = ({
   tone?: 'success';
 }) => (
   <div className="flex flex-col items-end" title={hint}>
-    <dt className="text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{label}</dt>
+    <dt className="text-[11px] font-medium text-fg-subtle">{label}</dt>
     <dd
       className={cn(
         'font-mono text-sm font-semibold tabular-nums',
