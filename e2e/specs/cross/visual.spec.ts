@@ -24,6 +24,9 @@ test.describe('Visual regression @visual', () => {
         await app.goto(tab);
         await expect(page.getByRole('main').first()).toBeVisible();
         await expect(page.getByRole('heading').first()).toBeVisible();
+        // Screenshot the finished page, never its loading spinner: whether data has
+        // arrived by now depends on the machine, which made baselines differ by runner.
+        await app.waitForSettled();
         await page.evaluate(() =>
           document.fonts.ready.then(
             () =>
