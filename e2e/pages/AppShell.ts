@@ -95,7 +95,14 @@ export class AppShell {
    * half-rendered page and pass for the wrong reason.
    */
   async waitForSettled(quietMs = 300): Promise<void> {
-    await expect(this.page.getByRole('main').getByLabel('Loading', { exact: true })).toHaveCount(0);
+    // Same 10 s ceiling as the settle wait below: the full CI tier runs 4 shards × 3 repeats
+    // on one runner, and a lazy chunk can take longer than the default 5 s to arrive there.
+    // Visible spinners only: kept-alive panels hold hidden ones that never resolve.
+    await expect(
+      this.page.getByRole('main').getByLabel('Loading', { exact: true }).filter({ visible: true }),
+    ).toHaveCount(0, {
+      timeout: 10_000,
+    });
     await this.page.evaluate(
       (quiet) =>
         new Promise<void>((resolve, reject) => {
