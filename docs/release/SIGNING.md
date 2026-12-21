@@ -94,6 +94,21 @@ stapled notarization tickets, and that Gatekeeper reports "accepted, source=Nota
 It passes on a real notarized Developer ID app (verified against Visual Studio Code) and fails on an
 unsigned build.
 
+## Builds without a Developer ID ("Stackroost is damaged")
+
+`bundle.macOS.signingIdentity` is `"-"`, so a build with no certificate is still signed **ad hoc**
+over the whole bundle. `APPLE_SIGNING_IDENTITY` overrides it whenever a certificate is configured.
+Without it, Tauri leaves only the linker's signature on the executable: no sealed resources and an
+unbound `Info.plist`. `codesign --verify` then fails ("code has no resources but signature indicates
+they must be present"), and a downloaded (quarantined) copy is reported as **damaged** with no way to
+open it. v0.2.0 shipped like that.
+
+An ad-hoc build is still not notarized. On first launch macOS says it can't verify the developer.
+The user opens **System Settings → Privacy & Security** and clicks **Open Anyway** (on macOS 14 and
+earlier, Control-click the app and choose **Open**). If they prefer the terminal, after copying the
+app to Applications they can run `xattr -dr com.apple.quarantine /Applications/Stackroost.app`.
+Only Developer ID signing plus notarization removes the prompt entirely.
+
 ## Entitlements
 
 None are needed. Stackroost is not sandboxed. Its privileged steps (`kill`, `/etc/hosts`, cache
