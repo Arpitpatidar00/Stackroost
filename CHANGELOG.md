@@ -2,6 +2,10 @@
 
 Generated from commit history by `npm run changelog` — do not edit by hand.
 
+## 0.2.2 — 2026-12-21
+
+_No user-facing changes._
+
 ## 0.2.1 — 2026-12-21
 
 ### Added
