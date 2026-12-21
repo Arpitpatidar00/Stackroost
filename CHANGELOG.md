@@ -2,7 +2,63 @@
 
 Generated from commit history by `npm run changelog` — do not edit by hand.
 
-## Unreleased
+## 0.2.1 — 2026-12-21
+
+### Added
+
+- **license:** continue with Google from the app
+- force update, feature gates and release automation
+- **mock:** stateful golden-seeded mock backend v2 with 100% CMD contract tests (Phase 2)
+- **e2e:** add DEV-only browser shims, unit tests, and prod-strip guard (Phase 1)
+- add payment flow in it
+- add database and kafka as an fearture
+- add kafka and database feature in it
+- **ui:** add top-right to bottom-left liquid theme toggle animation
+- **databases:** performance qualification and release readiness (phase 8)
+- **databases:** final UX integration, accessibility, and scope hardening (phase 7)
+- **databases:** security, credential lifecycle, and safe failure behavior (phase 6)
+- **databases:** bounded concurrency, caching, and connection health (phase 5)
+- **databases:** cross-database detail view context and navigation trail (phase 4)
+- **databases:** trustworthy cross-database relationship detection and persistence (phase 3)
+- **databases:** engine capability contracts and mixed-engine correctness (phase 2)
+- **databases:** group-based workspace and connection management (phase 1)
+- **databases:** baseline, contracts, fixtures, and regression safety (phase 0)
+- **projects:** run any project from the app; fix secret-scanner false positives
+- **maclean:** Projects and Apps & AI storage tools, one-click selections
+- **databases:** Compass-style explorer, ER diagrams and multi-database map
+
+### Fixed
+
+- **release:** sign unsigned builds ad hoc so the DMG opens
+- storage manager fully
+- **app:** double-submit guards, Dock reopen, DataTable ARIA, audit journal
+- **mock:** match Rust command args and DTO shapes; enforce with contract tests
+- testing bug fixes and improvements implentations
+- **databases:** eliminate repeated Keychain modals with persistent encrypted vault and native in-process Security framework
+- **build:** align tauri-plugin-notification and tauri-plugin-store crate versions with NPM packages
+- **settings:** align segmented controls and tab layouts across all settings sections
+- **databases:** cache connection passwords in memory and relax Keychain ACL to stop repeated prompts
+- **databases:** allow user-configured remote database endpoints in network policy
+- code review fixes and audit fixes
+- **audit:** Fix-6 — unfreeze Backups, Hosts editor, EC2 actions, Deploy; build Uptime UI
+- **audit:** Fix-5 design language from AUDIT-2026-10-24 — zero-visual-risk items
+- **audit:** Fix-4 hardening from AUDIT-2026-10-24 — flaky tests, thin coverage, ARC-02
+- **audit:** Fix-1/2/3 from AUDIT-2026-10-24 — contracts, CI, data safety, behaviour
+- **servers:** IPC contracts, sticky disconnect, real logs, nginx and UI rework
+- confirm-crash, scroll/overlay UI, service diagnosis, QA audit fixes
+
+### Docs
+
+- **testing:** real-app suite, bug ledger, resolved BLOCKER-2, release checklist
+- **e2e:** complete flake hardening, coverage matrix, and final report (phase 10)
+- **e2e:** complete phase 0 (0.3) and start phase 1.1
+- **e2e:** complete INVENTORY.md (0.2)
+- **audit:** mark Fix-6 (ARC-05, T-29/T-30) closed in AUDIT-2026-10-24
+- **audit:** mark Fix-5 zero-visual-risk items closed in AUDIT-2026-10-24
+- **audit:** mark most of Fix-4 closed in AUDIT-2026-10-24
+- **audit:** mark Fix-1/2/3 closed in AUDIT-2026-10-24, update scorecard
+
+## 0.2.0 — 2026-10-22
 
 ### Added
 

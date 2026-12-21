@@ -2,9 +2,10 @@ name: Build & Release
 
 # PLAN G.1 / G.2. Setup guide: docs/release/SIGNING.md.
 #
-# Tag pushes (v*) are PUBLIC releases: they FAIL unless Developer ID signing,
-# notarization and the updater key are all configured, and every artifact must
-# pass scripts/release/verify-macos.sh. A manual run (workflow_dispatch) may
+# Tag pushes (v*) are PUBLIC releases. With Developer ID signing and notarization
+# configured, every artifact must pass scripts/release/verify-macos.sh; without
+# them the release is signed ad hoc (users click "Open Anyway" once) and must
+# still pass codesign --verify --deep --strict. A manual run (workflow_dispatch) may
 # build unsigned for testing; when secrets exist it is signed and verified too.
 #
 # Secrets (Settings → Secrets and variables → Actions):
@@ -117,12 +118,14 @@ jobs:
           # Verify only when the build will be signed AND notarized.
           if $signed && $notarized; then put VERIFY_RELEASE true; else put VERIFY_RELEASE false; fi
 
+          # Without a Developer ID the app is still signed ad hoc (bundle.macOS.signingIdentity "-"):
+          # it opens after "Open Anyway" in Privacy & Security, but it is not notarized.
           if [ -n "$missing" ]; then
             if [ "$IS_TAG" = "true" ]; then
-              echo "::error::Refusing to publish an unsigned/unnotarized release. Missing:$missing (see docs/release/SIGNING.md)"
-              exit 1
+              echo "::warning::Publishing an ad-hoc signed, NOT notarized release. Missing:$missing (see docs/release/SIGNING.md)"
+            else
+              echo "::warning::Manual test build without:$missing"
             fi
-            echo "::warning::Manual test build without:$missing — the result is NOT shippable"
           fi
 
       - name: Build, sign and draft the release (tags)
@@ -143,10 +146,18 @@ jobs:
       - name: Verify signature, notarization and Gatekeeper (tags)
         if: startsWith(github.ref, 'refs/tags/')
         run: |
+          app=src-tauri/target/release/bundle/macos/Stackroost.app
           dmg=$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)
-          sh scripts/release/verify-macos.sh src-tauri/target/release/bundle/macos/Stackroost.app "$dmg"
-          ls src-tauri/target/release/bundle/macos/*.tar.gz.sig >/dev/null \
-            || { echo "::error::updater signature (.tar.gz.sig) missing"; exit 1; }
+          if [ "$VERIFY_RELEASE" = "true" ]; then
+            sh scripts/release/verify-macos.sh "$app" "$dmg"
+          fi
+          # Every release, signed or ad hoc: a bundle whose signature does not cover its
+          # resources is reported as "damaged" once downloaded (v0.2.0).
+          codesign --verify --deep --strict --verbose=2 "$app"
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            ls src-tauri/target/release/bundle/macos/*.tar.gz.sig >/dev/null \
+              || { echo "::error::updater signature (.tar.gz.sig) missing"; exit 1; }
+          fi
 
       - name: Build (manual run)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
